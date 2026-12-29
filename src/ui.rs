@@ -185,6 +185,7 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
         <div class="tabs">
           <button class="tab active" onclick="switchTab('modules', this)">Modules</button>
           <button class="tab" onclick="switchTab('vhosts', this)">Pretty URLs (*.test)</button>
+          <button class="tab" onclick="switchTab('lan', this)">📡 LAN / WiFi</button>
           <button class="tab" onclick="switchTab('mail', this)">Mail Catcher (:1025)</button>
         </div>
         <span id="http-info" style="font-size:11px;color:var(--blue)"></span>
@@ -206,6 +207,29 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
         </table>
       </div>
 
+      <div id="tab-lan" class="table-wrap" style="display:none;padding:14px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+          <div>
+            <strong>WiFi / LAN Sharing</strong>
+            <div style="font-size:11px;color:var(--muted)">Allow other devices on the same router/WiFi to access this server.</div>
+          </div>
+          <button id="lan-toggle-btn" class="start" onclick="toggleLan()">Enable LAN</button>
+        </div>
+        <div style="background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:10px;margin-bottom:12px">
+          <div style="font-size:11px;color:var(--muted)">LAN Share URL</div>
+          <div id="lan-url" style="font-family:monospace;font-size:13px;color:var(--blue);margin-top:2px">-</div>
+        </div>
+        <div class="field">
+          <label>Custom Access Password (optional, recommended for shared WiFi)</label>
+          <div style="display:flex;gap:8px">
+            <input id="lan-password" type="password" placeholder="Enter custom password..." />
+            <button class="primary" onclick="saveLanPassword()">Save</button>
+            <button onclick="clearLanPassword()">Clear</button>
+          </div>
+          <div id="lan-pw-status" style="font-size:11px;color:var(--muted);margin-top:4px"></div>
+        </div>
+      </div>
+
       <div id="tab-mail" class="table-wrap" style="display:none;padding:10px">
         <div style="margin-bottom:8px;display:flex;justify-content:space-between">
           <span style="color:var(--muted)">Captured local SMTP emails</span>
@@ -218,6 +242,7 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     <div class="sidebar">
       <button class="side-btn primary" onclick="openModal()">⚡ Quick App (New Project)</button>
       <button class="side-btn" onclick="openLocalUrl()">🌐 Open Localhost</button>
+      <button class="side-btn" onclick="switchTabByName('lan')">📡 LAN / WiFi Share</button>
       <button class="side-btn" onclick="switchTabByName('vhosts')">🔗 Pretty URLs (*.test)</button>
       <button class="side-btn" onclick="switchTabByName('mail')">📬 Mail Catcher</button>
       <button class="side-btn" onclick="refreshAll()">🩺 Refresh Status</button>
@@ -255,6 +280,7 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
 
 <script>
 let currentHttpPort = 80;
+let currentLanEnabled = false;
 const logs = [];
 function addLog(tag, msg) {
   const t = new Date().toLocaleTimeString();
@@ -266,14 +292,14 @@ function addLog(tag, msg) {
 }
 
 function switchTab(name, btn) {
-  ['modules','vhosts','mail'].forEach(t => {
+  ['modules','vhosts','lan','mail'].forEach(t => {
     document.getElementById('tab-' + t).style.display = (t === name) ? '' : 'none';
   });
   document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
   if (btn) btn.classList.add('active');
 }
 function switchTabByName(name) {
-  const idx = ['modules','vhosts','mail'].indexOf(name);
+  const idx = ['modules','vhosts','lan','mail'].indexOf(name);
   switchTab(name, document.querySelectorAll('.tab')[idx]);
 }
 
@@ -285,9 +311,20 @@ async function refreshAll() {
   const res = await fetch('/api/status');
   const data = await res.json();
   currentHttpPort = data.http_port;
+  currentLanEnabled = !!data.lan_enabled;
   document.getElementById('platform-badge').textContent = `${data.os} / ${data.arch}`;
   document.getElementById('root-path').textContent = data.root_dir || 'Elephost Workspace';
   document.getElementById('http-info').textContent = `HTTP :${data.http_port}  |  HTTPS :${data.https_port}`;
+
+  const lanBtn = document.getElementById('lan-toggle-btn');
+  lanBtn.textContent = currentLanEnabled ? 'Disable LAN' : 'Enable LAN';
+  lanBtn.className = currentLanEnabled ? 'stop' : 'start';
+  document.getElementById('lan-url').textContent = data.lan_ip
+    ? `http://${data.lan_ip}:${data.http_port}`
+    : 'No active WiFi/LAN IP detected';
+  document.getElementById('lan-pw-status').textContent = data.lan_has_password
+    ? '🔒 Password protection is ACTIVE'
+    : '🔓 No password set (open to anyone on LAN when enabled)';
 
   const sb = document.getElementById('services-body');
   sb.innerHTML = '';
@@ -365,6 +402,40 @@ async function createApp() {
 async function clearMail() {
   await fetch('/api/mail', { method: 'DELETE' });
   addLog('mail', 'Cleared captured inbox.');
+  refreshAll();
+}
+
+async function toggleLan() {
+  const res = await fetch('/api/lan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled: !currentLanEnabled })
+  });
+  const data = await res.json();
+  addLog('lan', data.lan_enabled ? `LAN sharing enabled at http://${data.lan_ip}:${currentHttpPort}` : 'LAN sharing disabled.');
+  refreshAll();
+}
+
+async function saveLanPassword() {
+  const password = document.getElementById('lan-password').value;
+  if (!password) return;
+  await fetch('/api/lan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled: true, password })
+  });
+  document.getElementById('lan-password').value = '';
+  addLog('lan', 'Custom LAN password updated (LAN sharing enabled).');
+  refreshAll();
+}
+
+async function clearLanPassword() {
+  await fetch('/api/lan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ clear_password: true })
+  });
+  addLog('lan', 'LAN password cleared.');
   refreshAll();
 }
 

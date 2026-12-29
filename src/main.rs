@@ -11,7 +11,7 @@ mod ui;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use colored::Colorize;
-use config::{default_root_dir, is_android, ElephostConfig, VhostConfig};
+use config::{default_root_dir, detect_lan_ip, is_android, ElephostConfig, VhostConfig};
 use discovery::discover_all;
 use mailcatcher::{load_disk_emails, run_smtp_server, MailStore};
 use proxy::{build_dashboard_router, build_proxy_router, run_http_server, run_https_server, AppState};
@@ -79,8 +79,35 @@ enum Commands {
     },
     /// View captured local emails from the built-in SMTP Mail Catcher
     Mail,
+    /// Configure WiFi / LAN sharing and custom access password
+    Lan {
+        #[command(subcommand)]
+        action: LanAction,
+    },
     /// Run cross-platform environment diagnostics (ports, binaries, Android/Termux check)
     Doctor,
+}
+
+#[derive(Subcommand)]
+enum LanAction {
+    /// Show LAN IP, share URL, and password protection status
+    Status,
+    /// Enable access from other devices on the same WiFi/LAN
+    Enable {
+        /// Optional custom password for LAN clients
+        #[arg(short, long)]
+        password: Option<String>,
+    },
+    /// Disable access from other devices on the LAN
+    Disable,
+    /// Set or clear custom LAN password
+    Password {
+        /// New custom password (omit when using --clear)
+        value: Option<String>,
+        /// Remove password protection
+        #[arg(long)]
+        clear: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -166,6 +193,14 @@ async fn main() -> Result<()> {
                 None
             };
 
+            let lan_enabled = cfg.lan.enabled;
+            let lan_has_pw = cfg
+                .lan
+                .password
+                .as_deref()
+                .map(|p| !p.is_empty())
+                .unwrap_or(false);
+
             let state = AppState {
                 config: Arc::new(RwLock::new(cfg)),
                 supervisor: supervisor.clone(),
@@ -181,6 +216,15 @@ async fn main() -> Result<()> {
                 "  HTTP Proxy: {}",
                 format!("http://127.0.0.1:{http_port}").green()
             );
+            if lan_enabled {
+                if let Some(ip) = detect_lan_ip() {
+                    let lock = if lan_has_pw { "🔒 password-protected" } else { "🔓 no password" };
+                    println!(
+                        "  WiFi/LAN  : {} ({lock})",
+                        format!("http://{ip}:{http_port}").cyan()
+                    );
+                }
+            }
             if cert_pair.is_some() {
                 println!(
                     "  HTTPS     : {}",
@@ -353,6 +397,57 @@ async fn main() -> Result<()> {
                         m.from,
                         m.to
                     );
+                }
+            }
+        }
+        Commands::Lan { action } => {
+            let mut cfg = ElephostConfig::load_or_create(&root)?;
+            match action {
+                LanAction::Status => {
+                    let ip = detect_lan_ip().unwrap_or_else(|| "unknown".to_string());
+                    let has_pw = cfg
+                        .lan
+                        .password
+                        .as_deref()
+                        .map(|p| !p.is_empty())
+                        .unwrap_or(false);
+                    println!("{}", "📡 Elephost WiFi / LAN Sharing".bold().cyan());
+                    println!("  Enabled  : {}", cfg.lan.enabled);
+                    println!("  LAN URL  : http://{ip}:{}", cfg.ports.http);
+                    println!("  Password : {}", if has_pw { "set (protected)" } else { "none" });
+                }
+                LanAction::Enable { password } => {
+                    cfg.lan.enabled = true;
+                    if let Some(pw) = password {
+                        let trimmed = pw.trim().to_string();
+                        cfg.lan.password = if trimmed.is_empty() { None } else { Some(trimmed) };
+                    }
+                    cfg.save()?;
+                    let ip = detect_lan_ip().unwrap_or_else(|| "<your-lan-ip>".to_string());
+                    println!(
+                        "{} LAN sharing enabled -> http://{ip}:{}",
+                        "✔".green().bold(),
+                        cfg.ports.http
+                    );
+                }
+                LanAction::Disable => {
+                    cfg.lan.enabled = false;
+                    cfg.save()?;
+                    println!("{} LAN sharing disabled", "✔".green().bold());
+                }
+                LanAction::Password { value, clear } => {
+                    if clear {
+                        cfg.lan.password = None;
+                        cfg.save()?;
+                        println!("{} LAN password cleared", "✔".green().bold());
+                    } else if let Some(pw) = value {
+                        let trimmed = pw.trim().to_string();
+                        cfg.lan.password = if trimmed.is_empty() { None } else { Some(trimmed) };
+                        cfg.save()?;
+                        println!("{} Custom LAN password saved", "✔".green().bold());
+                    } else {
+                        println!("Provide a password or pass --clear.");
+                    }
                 }
             }
         }

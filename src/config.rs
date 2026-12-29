@@ -7,9 +7,33 @@ use std::path::{Path, PathBuf};
 pub struct ElephostConfig {
     pub general: GeneralConfig,
     pub ports: PortsConfig,
+    #[serde(default)]
+    pub lan: LanConfig,
     pub versions: BTreeMap<String, String>,
     pub vhosts: Vec<VhostConfig>,
     pub services: BTreeMap<String, ServiceConfig>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LanConfig {
+    pub enabled: bool,
+    pub password: Option<String>,
+}
+
+impl Default for LanConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            password: None,
+        }
+    }
+}
+
+pub fn detect_lan_ip() -> Option<String> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("8.8.8.8:80").ok()?;
+    let addr = socket.local_addr().ok()?;
+    Some(addr.ip().to_string())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -130,6 +154,7 @@ impl ElephostConfig {
                 mysql: 3306,
                 redis: 6379,
             },
+            lan: LanConfig::default(),
             versions: BTreeMap::new(),
             vhosts: Vec::new(),
             services,
