@@ -1,4 +1,5 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $Repo = if ($env:ELEPHOST_REPO) { $env:ELEPHOST_REPO } else { "yangzan-minstack/elephost" }
 $Version = if ($env:ELEPHOST_VERSION) { $env:ELEPHOST_VERSION } else { "latest" }
@@ -12,9 +13,13 @@ $Url = if ($Version -eq "latest") {
     "https://github.com/$Repo/releases/download/$Version/$Asset"
 }
 
-Write-Host "Installing Elephost (.exe) to $ExePath..." -ForegroundColor Cyan
+Write-Host "Installing Elephost (.exe) from $Url..." -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-Invoke-WebRequest -Uri $Url -OutFile $ExePath
+Invoke-WebRequest -Uri $Url -OutFile $ExePath -UseBasicParsing
+
+if (-not (Test-Path $ExePath) -or (Get-Item $ExePath).Length -eq 0) {
+    throw "Download failed: $ExePath is missing or empty."
+}
 
 $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if ($UserPath -notlike "*$InstallDir*") {
@@ -22,4 +27,4 @@ if ($UserPath -notlike "*$InstallDir*") {
     $env:Path = "$env:Path;$InstallDir"
 }
 
-Write-Host "✔ Elephost installed! Restart your terminal or run 'elephost init' now." -ForegroundColor Green
+Write-Host "Elephost installed to $ExePath! Run 'elephost init' now." -ForegroundColor Green
