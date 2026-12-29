@@ -1,0 +1,97 @@
+name: Release Multi-Platform Binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release
+      - run: Copy-Item target/release/elephost.exe elephost-windows-x86_64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elephost-windows-x86_64
+          path: elephost-windows-x86_64.exe
+
+  build-linux-and-deb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo install cargo-deb
+      - run: cargo build --release
+      - run: cargo deb --no-build
+      - run: |
+          tar -czf elephost-linux-x86_64.tar.gz -C target/release elephost
+          cp target/debian/*.deb elephost-linux-amd64.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elephost-linux-x86_64
+          path: |
+            elephost-linux-x86_64.tar.gz
+            elephost-linux-amd64.deb
+
+  build-macos:
+    strategy:
+      matrix:
+        target: [x86_64-apple-darwin, aarch64-apple-darwin]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: cargo build --release --target ${{ matrix.target }}
+      - run: |
+          ARCH="${{ matrix.target == 'aarch64-apple-darwin' && 'aarch64' || 'x86_64' }}"
+          tar -czf "elephost-macos-${ARCH}.tar.gz" -C "target/${{ matrix.target }}/release" elephost
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elephost-macos-${{ matrix.target }}
+          path: elephost-macos-*.tar.gz
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+      - name: Configure linker for aarch64-linux-android
+        run: |
+          mkdir -p ~/.cargo
+          cat <<EOF > ~/.cargo/config.toml
+          [target.aarch64-linux-android]
+          linker = "${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          EOF
+      - run: cargo build --release --target aarch64-linux-android
+      - run: tar -czf elephost-android-aarch64.tar.gz -C target/aarch64-linux-android/release elephost
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elephost-android-aarch64
+          path: elephost-android-aarch64.tar.gz
+
+  publish-release:
+    needs: [build-windows, build-linux-and-deb, build-macos, build-android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*

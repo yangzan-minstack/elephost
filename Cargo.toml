@@ -1,0 +1,60 @@
+[package]
+name = "elephost"
+version = "0.1.0"
+edition = "2021"
+authors = ["Elephost Contributors"]
+description = "Lightweight, cross-platform local development server (Windows, macOS, Linux, Android/Termux) inspired by Laragon & XAMPP"
+license = "MIT"
+repository = "https://github.com/yangzan-minstack/elephost"
+readme = "README.md"
+keywords = ["local-server", "xampp", "laragon", "php", "dev-environment"]
+categories = ["command-line-utilities", "development-tools", "web-programming::http-server"]
+
+[[bin]]
+name = "elephost"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0"
+axum = "0.7"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive", "env"] }
+colored = "2.1"
+dirs = "5.0"
+hyper = { version = "1.5", features = ["full"] }
+hyper-util = { version = "0.1", features = ["full"] }
+rcgen = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pemfile = "2.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.42", features = ["full"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+toml = "0.8"
+tower-http = { version = "0.6", features = ["fs", "cors"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+which = "7.0"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[package.metadata.deb]
+maintainer = "Elephost Contributors <maintainers@example.com>"
+copyright = "2026, Elephost Contributors"
+license-file = ["LICENSE", "4"]
+extended-description = """\
+Elephost is a lightweight, portable, cross-platform local development server \
+written in Rust. Inspired by Laragon and XAMPP, it provides multi-version \
+service supervision, automatic Pretty URLs (*.test), pure-Rust local SSL/TLS, \
+an integrated SMTP Mail Catcher, Quick App scaffolding, and a web control panel."""
+section = "devel"
+priority = "optional"
+assets = [
+    ["target/release/elephost", "usr/bin/elephost", "755"],
+    ["README.md", "usr/share/doc/elephost/README.md", "644"],
+]

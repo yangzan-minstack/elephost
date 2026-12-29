@@ -1,0 +1,11 @@
+/target
+**/*.rs.bk
+*.pdb
+.DS_Store
+Thumbs.db
+elephost.toml
+data/
+logs/
+ssl/
+www/
+bin/
