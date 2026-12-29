@@ -15,7 +15,15 @@ $Url = if ($Version -eq "latest") {
 
 Write-Host "Installing Elephost (.exe) from $Url..." -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-Invoke-WebRequest -Uri $Url -OutFile $ExePath -UseBasicParsing
+
+if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+    & curl.exe -fsSL $Url -o $ExePath
+    if ($LASTEXITCODE -ne 0) {
+        throw "Download failed (curl exit $LASTEXITCODE). Make sure Release $Version exists on GitHub."
+    }
+} else {
+    Invoke-WebRequest -Uri $Url -OutFile $ExePath -UseBasicParsing
+}
 
 if (-not (Test-Path $ExePath) -or (Get-Item $ExePath).Length -eq 0) {
     throw "Download failed: $ExePath is missing or empty."
