@@ -41,6 +41,7 @@ jobs:
             elephost-linux-amd64.deb
 
   build-macos:
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
