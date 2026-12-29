@@ -49,5 +49,29 @@ else
   sudo install -m 755 "$TMP_DIR/elephost" "$INSTALL_DIR/elephost"
 fi
 
+echo "Checking runtimes (php, mariadb/mysql, nginx, apache)..."
+if [ "$PLATFORM" = "android" ]; then
+  for pkg_name in php mariadb nginx apache2; do
+    if ! command -v "$pkg_name" >/dev/null 2>&1; then
+      pkg install -y "$pkg_name" || true
+    fi
+  done
+elif [ "$PLATFORM" = "macos" ] && command -v brew >/dev/null 2>&1; then
+  for formula in php mariadb nginx httpd; do
+    if ! brew list "$formula" >/dev/null 2>&1; then
+      brew install "$formula" || true
+    fi
+  done
+elif [ "$PLATFORM" = "linux" ] && command -v apt-get >/dev/null 2>&1; then
+  MISSING=""
+  command -v php >/dev/null 2>&1 || MISSING="$MISSING php"
+  command -v mariadbd >/dev/null 2>&1 || command -v mysqld >/dev/null 2>&1 || MISSING="$MISSING mariadb-server"
+  command -v nginx >/dev/null 2>&1 || MISSING="$MISSING nginx"
+  command -v apache2 >/dev/null 2>&1 || MISSING="$MISSING apache2"
+  if [ -n "$MISSING" ]; then
+    sudo apt-get update && sudo apt-get install -y $MISSING || true
+  fi
+fi
+
 echo "✔ Elephost installed to $INSTALL_DIR/elephost"
-echo "Run 'elephost init' then 'elephost start' to begin!"
+echo "Run 'elephost init' to start!"

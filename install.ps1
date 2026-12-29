@@ -35,4 +35,40 @@ if ($UserPath -notlike "*$InstallDir*") {
     $env:Path = "$env:Path;$InstallDir"
 }
 
-Write-Host "Elephost installed to $ExePath! Run 'elephost init' now." -ForegroundColor Green
+function Test-RuntimeInstalled {
+    param([string[]]$Commands, [string[]]$ExtraDirs)
+    foreach ($cmd in $Commands) {
+        if (Get-Command $cmd -ErrorAction SilentlyContinue) { return $true }
+    }
+    foreach ($dir in $ExtraDirs) {
+        if (Test-Path $dir) { return $true }
+    }
+    return $false
+}
+
+Write-Host "`nChecking local server runtimes (PHP, MySQL/MariaDB, Nginx, Apache)..." -ForegroundColor Cyan
+$hasWinget = [bool](Get-Command winget -ErrorAction SilentlyContinue)
+
+$runtimes = @(
+    @{ Name = "PHP";     Cmds = @("php");               Dirs = @("C:\php", "C:\laragon\bin\php", "C:\xampp\php");     WingetId = "PHP.PHP.8.3" },
+    @{ Name = "MySQL/MariaDB"; Cmds = @("mysqld","mariadbd"); Dirs = @("C:\laragon\bin\mysql", "C:\xampp\mysql");    WingetId = "MariaDB.Server" },
+    @{ Name = "Nginx";   Cmds = @("nginx");             Dirs = @("C:\laragon\bin\nginx");                             WingetId = "nginxinc.nginx" },
+    @{ Name = "Apache";  Cmds = @("httpd");             Dirs = @("C:\laragon\bin\apache", "C:\xampp\apache");         WingetId = "ApacheLounge.httpd" }
+)
+
+foreach ($rt in $runtimes) {
+    if (Test-RuntimeInstalled -Commands $rt.Cmds -ExtraDirs $rt.Dirs) {
+        Write-Host "  [OK] $($rt.Name) already detected." -ForegroundColor Green
+    } elseif ($hasWinget) {
+        Write-Host "  [MISSING] $($rt.Name) not found. Installing via winget ($($rt.WingetId))..." -ForegroundColor Yellow
+        try {
+            winget install --id $rt.WingetId --silent --accept-package-agreements --accept-source-agreements
+        } catch {
+            Write-Host "  [WARN] Could not auto-install $($rt.Name) via winget: $_" -ForegroundColor DarkYellow
+        }
+    } else {
+        Write-Host "  [MISSING] $($rt.Name) not found (install winget or place binary in $env:USERPROFILE\elephost\bin)." -ForegroundColor Yellow
+    }
+}
+
+Write-Host "`nElephost installed to $ExePath! Run 'elephost init' now." -ForegroundColor Green

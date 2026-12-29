@@ -243,13 +243,19 @@ async fn execute_php(
             .into_response();
     };
 
-    let output = Command::new(&php.path)
-        .arg(script)
+    let mut cmd = Command::new(&php.path);
+    cmd.arg(script)
         .env("REQUEST_METHOD", method.as_str())
         .env("REQUEST_URI", uri_path)
-        .env("SCRIPT_FILENAME", script)
-        .output()
-        .await;
+        .env("SCRIPT_FILENAME", script);
+
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let output = cmd.output().await;
 
     match output {
         Ok(out) => {

@@ -71,6 +71,12 @@ impl Supervisor {
             .stderr(Stdio::from(stderr_file))
             .kill_on_drop(true);
 
+        #[cfg(windows)]
+        {
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+
         if let Some(parent) = binary.parent() {
             cmd.current_dir(parent);
         }

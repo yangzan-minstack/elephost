@@ -37,11 +37,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 which = "7.0"
 
 [profile.release]
-opt-level = "z"
+opt-level = 2
 lto = true
 codegen-units = 1
-panic = "abort"
-strip = true
 
 [package.metadata.deb]
 maintainer = "Elephost Contributors <maintainers@example.com>"
