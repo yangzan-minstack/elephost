@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo install cargo-deb
+      - uses: taiki-e/install-action@cargo-deb
       - run: cargo build --release
       - run: cargo deb --no-build
       - run: |
@@ -99,3 +99,4 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
+          fail_on_unmatched_files: false
