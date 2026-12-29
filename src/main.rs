@@ -40,8 +40,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Initialize Elephost workspace (www, bin, data, logs, ssl, elephost.toml)
-    Init,
+    /// Initialize Elephost workspace and open the Dark Mode Control Panel UI
+    Init {
+        /// Skip opening the popup Control Panel window
+        #[arg(long)]
+        no_ui: bool,
+    },
+    /// Open the Elephost Dark Mode Control Panel popup window
+    Ui,
     /// Start Elephost HTTP/HTTPS proxy, Web Control Panel, Mail Catcher, and enabled services
     Start {
         /// Optional HTTP port override
@@ -111,7 +117,7 @@ async fn main() -> Result<()> {
     let root = cli.home.unwrap_or_else(default_root_dir);
 
     match cli.command {
-        Commands::Init => {
+        Commands::Init { no_ui } => {
             let mut cfg = ElephostConfig::load_or_create(&root)?;
             let added = cfg.scan_auto_vhosts();
             cfg.save()?;
@@ -123,6 +129,13 @@ async fn main() -> Result<()> {
             println!("  www/      -> {}", cfg.general.www_dir.display());
             println!("  bin/      -> {}", cfg.general.bin_dir.display());
             println!("  Auto-vhosts discovered: {added}");
+            if !no_ui {
+                ensure_daemon_and_open_ui(&root, cfg.ports.dashboard);
+            }
+        }
+        Commands::Ui => {
+            let cfg = ElephostConfig::load_or_create(&root)?;
+            ensure_daemon_and_open_ui(&root, cfg.ports.dashboard);
         }
         Commands::Start { port } => {
             let mut cfg = ElephostConfig::load_or_create(&root)?;
@@ -367,4 +380,106 @@ async fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+fn is_port_open(port: u16) -> bool {
+    let addr: std::net::SocketAddr = ([127, 0, 0, 1], port).into();
+    std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(150)).is_ok()
+}
+
+fn ensure_daemon_and_open_ui(root: &std::path::Path, dash_port: u16) {
+    if !is_port_open(dash_port) {
+        if let Ok(exe) = std::env::current_exe() {
+            let mut cmd = std::process::Command::new(exe);
+            cmd.arg("--home")
+                .arg(root)
+                .arg("start")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x08000000;
+                const DETACHED_PROCESS: u32 = 0x00000008;
+                cmd.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
+            }
+            let _ = cmd.spawn();
+            for _ in 0..20 {
+                if is_port_open(dash_port) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(120));
+            }
+        }
+    }
+
+    let url = format!("http://127.0.0.1:{dash_port}");
+    println!("  Control Panel UI -> {}", url.cyan());
+    launch_popup_ui(&url);
+}
+
+fn launch_popup_ui(url: &str) {
+    #[cfg(windows)]
+    {
+        let app_arg = format!("--app={url}");
+        let size_arg = "--window-size=940,680";
+        for browser in ["msedge", "chrome"] {
+            if std::process::Command::new(browser)
+                .args([app_arg.as_str(), size_arg])
+                .spawn()
+                .is_ok()
+            {
+                return;
+            }
+        }
+        for path in [
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        ] {
+            if std::path::Path::new(path).exists()
+                && std::process::Command::new(path)
+                    .args([app_arg.as_str(), size_arg])
+                    .spawn()
+                    .is_ok()
+            {
+                return;
+            }
+        }
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .spawn();
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let app_arg = format!("--app={url}");
+        if std::process::Command::new("open")
+            .args(["-na", "Google Chrome", "--args", &app_arg])
+            .spawn()
+            .is_err()
+        {
+            let _ = std::process::Command::new("open").arg(url).spawn();
+        }
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if is_android() {
+            let _ = std::process::Command::new("termux-open-url").arg(url).spawn();
+            return;
+        }
+        let app_arg = format!("--app={url}");
+        for browser in ["google-chrome", "chromium", "chromium-browser", "microsoft-edge"] {
+            if std::process::Command::new(browser)
+                .arg(&app_arg)
+                .spawn()
+                .is_ok()
+            {
+                return;
+            }
+        }
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
 }

@@ -28,10 +28,13 @@ pub struct AppState {
     pub mail_store: MailStore,
 }
 
+const LOGO_BYTES: &[u8] = include_bytes!("../assets/logo.jpg");
+
 #[derive(Serialize)]
 struct StatusResponse {
     os: &'static str,
     arch: &'static str,
+    root_dir: String,
     http_port: u16,
     https_port: u16,
     vhosts: Vec<VhostConfig>,
@@ -55,6 +58,9 @@ struct QuickAppReq {
 pub fn build_dashboard_router(state: AppState) -> Router {
     Router::new()
         .route("/", get(|| async { Html(DASHBOARD_HTML) }))
+        .route("/logo.jpg", get(|| async {
+            ([(axum::http::header::CONTENT_TYPE, "image/jpeg")], LOGO_BYTES)
+        }))
         .route("/api/status", get(api_status))
         .route("/api/services/:name/:action", post(api_service_action))
         .route("/api/mail", get(api_list_mail))
@@ -80,6 +86,7 @@ async fn api_status(State(state): State<AppState>) -> Json<StatusResponse> {
     Json(StatusResponse {
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
+        root_dir: cfg.general.root_dir.display().to_string(),
         http_port: cfg.ports.http,
         https_port: cfg.ports.https,
         vhosts: cfg.vhosts.clone(),
