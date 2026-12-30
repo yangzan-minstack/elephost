@@ -6,6 +6,7 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
 <title>Elephost Control Panel</title>
 <style>
   :root {
+    color-scheme: dark;
     --bg: #111318;
     --panel: #191c24;
     --panel-2: #1f2430;
@@ -19,11 +20,12 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     --yellow: #eab308;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  * { scrollbar-width: thin; scrollbar-color: #2c3242 transparent; }
-  ::-webkit-scrollbar { width: 7px; height: 7px; }
-  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: #111318; }
   ::-webkit-scrollbar-thumb { background: #2c3242; border-radius: 999px; }
   ::-webkit-scrollbar-thumb:hover { background: #f97316; }
+  ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  ::-webkit-scrollbar-corner { background: #111318; }
   body {
     font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
     background: var(--bg);
@@ -131,10 +133,11 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     align-items: center;
     gap: 8px;
   }
-  .tabs { display: flex; gap: 6px; }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
   .tab {
-    padding: 4px 10px; border-radius: 5px; font-size: 11px; cursor: pointer;
+    padding: 3px 8px; border-radius: 4px; font-size: 11px; cursor: pointer;
     background: transparent; border: 1px solid transparent; color: var(--muted);
+    font-weight: 600;
   }
   .tab.active { background: var(--panel-2); border-color: var(--border); color: var(--text); }
   .console {
@@ -189,9 +192,11 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
       <div class="card-header">
         <div class="tabs">
           <button class="tab active" onclick="switchTab('modules', this)">Modules</button>
-          <button class="tab" onclick="switchTab('vhosts', this)">Pretty URLs (*.test)</button>
-          <button class="tab" onclick="switchTab('lan', this)">📡 LAN / WiFi</button>
-          <button class="tab" onclick="switchTab('mail', this)">Mail Catcher (:1025)</button>
+          <button class="tab" onclick="switchTab('vhosts', this)">Pretty URLs</button>
+          <button class="tab" onclick="switchTab('lan', this)">LAN / WiFi</button>
+          <button class="tab" onclick="switchTab('logs', this)">Logs</button>
+          <button class="tab" onclick="switchTab('ports', this)">Ports</button>
+          <button class="tab" onclick="switchTab('mail', this)">Mail</button>
         </div>
         <span id="http-info" style="font-size:11px;color:var(--blue)"></span>
       </div>
@@ -235,6 +240,32 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
         </div>
       </div>
 
+      <div id="tab-logs" class="table-wrap" style="display:none;padding:12px">
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">
+          <select id="log-file-select" onchange="loadSelectedLog()" style="max-width:220px"></select>
+          <button onclick="loadSelectedLog()">↻ Refresh</button>
+          <button class="stop" onclick="clearSelectedLog()">Clear Log</button>
+        </div>
+        <pre id="log-viewer" style="background:#0b0d11;border:1px solid var(--border);border-radius:6px;padding:10px;font-family:Consolas,monospace;font-size:12px;max-height:260px;overflow:auto;white-space:pre-wrap;color:#cbd5e1">Select a log file...</pre>
+      </div>
+
+      <div id="tab-ports" class="table-wrap" style="display:none;padding:12px">
+        <div style="font-size:12px;color:var(--muted);margin-bottom:10px">
+          Customize Elephost &amp; service ports (saved to <code>elephost.toml</code>).
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px">
+          <div class="field"><label>HTTP Port</label><input id="port-http" type="number" /></div>
+          <div class="field"><label>HTTPS Port</label><input id="port-https" type="number" /></div>
+          <div class="field"><label>Dashboard Port</label><input id="port-dashboard" type="number" /></div>
+          <div class="field"><label>SMTP Mail Port</label><input id="port-smtp" type="number" /></div>
+        </div>
+        <div id="service-ports-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px"></div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button class="primary" onclick="savePorts()">Save Ports</button>
+          <span id="ports-msg" style="font-size:11px;color:var(--muted)"></span>
+        </div>
+      </div>
+
       <div id="tab-mail" class="table-wrap" style="display:none;padding:10px">
         <div style="margin-bottom:8px;display:flex;justify-content:space-between">
           <span style="color:var(--muted)">Captured local SMTP emails</span>
@@ -248,6 +279,8 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
       <button class="side-btn primary" onclick="openModal()">⚡ Quick App (New Project)</button>
       <button class="side-btn" onclick="openLocalUrl()">🌐 Open Localhost</button>
       <button class="side-btn" onclick="switchTabByName('lan')">📡 LAN / WiFi Share</button>
+      <button class="side-btn" onclick="switchTabByName('logs');loadLogList()">📄 Service Logs</button>
+      <button class="side-btn" onclick="switchTabByName('ports')">⚙️ Port Settings</button>
       <button class="side-btn" onclick="switchTabByName('vhosts')">🔗 Pretty URLs (*.test)</button>
       <button class="side-btn" onclick="switchTabByName('mail')">📬 Mail Catcher</button>
       <button class="side-btn" onclick="refreshAll()">🩺 Refresh Status</button>
@@ -297,14 +330,15 @@ function addLog(tag, msg) {
 }
 
 function switchTab(name, btn) {
-  ['modules','vhosts','lan','mail'].forEach(t => {
+  ['modules','vhosts','lan','logs','ports','mail'].forEach(t => {
     document.getElementById('tab-' + t).style.display = (t === name) ? '' : 'none';
   });
   document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
   if (btn) btn.classList.add('active');
+  if (name === 'logs') loadLogList();
 }
 function switchTabByName(name) {
-  const idx = ['modules','vhosts','lan','mail'].indexOf(name);
+  const idx = ['modules','vhosts','lan','logs','ports','mail'].indexOf(name);
   switchTab(name, document.querySelectorAll('.tab')[idx]);
 }
 
@@ -331,6 +365,16 @@ async function refreshAll() {
     ? '🔒 Password protection is ACTIVE'
     : '🔓 No password set (open to anyone on LAN when enabled)';
 
+  document.getElementById('port-http').value = data.http_port;
+  document.getElementById('port-https').value = data.https_port;
+  document.getElementById('port-dashboard').value = data.dashboard_port ?? 9090;
+  document.getElementById('port-smtp').value = data.smtp_port ?? 1025;
+  const spg = document.getElementById('service-ports-grid');
+  spg.innerHTML = '';
+  for (const s of data.services) {
+    spg.innerHTML += `<div class="field"><label>${s.name} Port</label><input class="svc-port-input" data-svc="${s.name}" type="number" value="${s.port ?? ''}" /></div>`;
+  }
+
   const sb = document.getElementById('services-body');
   sb.innerHTML = '';
   // Built-in Elephost Proxy row (always running)
@@ -349,7 +393,7 @@ async function refreshAll() {
     const btn = s.running
       ? `<button class="stop" onclick="toggleService('${s.name}','stop')">Stop</button>`
       : `<button class="start" onclick="toggleService('${s.name}','start')">Start</button>`;
-    tr.innerHTML = `<td><strong>${s.name}</strong></td><td>${pill}</td><td>${s.pid ?? '-'}</td><td>${s.port ?? '-'}</td><td>${btn}</td>`;
+    tr.innerHTML = `<td><strong>${s.name}</strong></td><td>${pill}</td><td>${s.pid ?? '-'}</td><td>${s.port ?? '-'}</td><td style="display:flex;gap:6px">${btn}<button onclick="openServiceLog('${s.name}')">Logs</button></td>`;
     sb.appendChild(tr);
   }
 
@@ -441,6 +485,65 @@ async function clearLanPassword() {
     body: JSON.stringify({ clear_password: true })
   });
   addLog('lan', 'LAN password cleared.');
+  refreshAll();
+}
+
+async function loadLogList(preferred) {
+  const res = await fetch('/api/logs');
+  const files = await res.json();
+  const sel = document.getElementById('log-file-select');
+  const prev = preferred || sel.value;
+  sel.innerHTML = files.length
+    ? files.map(f => `<option value="${f}">${f}</option>`).join('')
+    : '<option value="">(no logs yet)</option>';
+  if (prev && files.includes(prev)) sel.value = prev;
+  await loadSelectedLog();
+}
+
+async function loadSelectedLog() {
+  const name = document.getElementById('log-file-select').value;
+  const viewer = document.getElementById('log-viewer');
+  if (!name) { viewer.textContent = 'No log files found yet. Start a service to generate logs.'; return; }
+  const res = await fetch(`/api/logs/${encodeURIComponent(name)}`);
+  const data = await res.json();
+  viewer.textContent = data.content || '(empty log)';
+  viewer.scrollTop = viewer.scrollHeight;
+}
+
+async function clearSelectedLog() {
+  const name = document.getElementById('log-file-select').value;
+  if (!name) return;
+  await fetch(`/api/logs/${encodeURIComponent(name)}`, { method: 'DELETE' });
+  addLog('logs', `Cleared ${name}`);
+  loadSelectedLog();
+}
+
+async function openServiceLog(svc) {
+  switchTabByName('logs');
+  await loadLogList(`${svc}.log`);
+}
+
+async function savePorts() {
+  const service_ports = {};
+  document.querySelectorAll('.svc-port-input').forEach(el => {
+    const v = parseInt(el.value, 10);
+    if (!isNaN(v) && v > 0) service_ports[el.dataset.svc] = v;
+  });
+  const payload = {
+    http: parseInt(document.getElementById('port-http').value, 10) || undefined,
+    https: parseInt(document.getElementById('port-https').value, 10) || undefined,
+    dashboard: parseInt(document.getElementById('port-dashboard').value, 10) || undefined,
+    smtp: parseInt(document.getElementById('port-smtp').value, 10) || undefined,
+    service_ports
+  };
+  const res = await fetch('/api/ports', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  document.getElementById('ports-msg').textContent = data.message;
+  addLog('ports', data.message);
   refreshAll();
 }
 

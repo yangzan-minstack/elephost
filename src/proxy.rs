@@ -39,6 +39,8 @@ struct StatusResponse {
     root_dir: String,
     http_port: u16,
     https_port: u16,
+    smtp_port: u16,
+    dashboard_port: u16,
     lan_enabled: bool,
     lan_ip: Option<String>,
     lan_has_password: bool,
@@ -51,6 +53,17 @@ struct LanUpdateReq {
     enabled: Option<bool>,
     password: Option<String>,
     clear_password: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct PortsUpdateReq {
+    http: Option<u16>,
+    https: Option<u16>,
+    dashboard: Option<u16>,
+    smtp: Option<u16>,
+    mysql: Option<u16>,
+    redis: Option<u16>,
+    service_ports: Option<std::collections::BTreeMap<String, u16>>,
 }
 
 #[derive(Serialize)]
@@ -79,6 +92,10 @@ pub fn build_dashboard_router(state: AppState) -> Router {
         .route("/api/mail", delete(api_clear_mail))
         .route("/api/quickapp", post(api_quickapp))
         .route("/api/lan", post(api_update_lan))
+        .route("/api/ports", post(api_update_ports))
+        .route("/api/logs", get(api_list_logs))
+        .route("/api/logs/:name", get(api_read_log))
+        .route("/api/logs/:name", delete(api_clear_log))
         .layer(middleware::from_fn_with_state(state.clone(), lan_auth_middleware))
         .layer(CorsLayer::permissive())
         .with_state(state)
@@ -103,6 +120,8 @@ async fn api_status(State(state): State<AppState>) -> Json<StatusResponse> {
         root_dir: cfg.general.root_dir.display().to_string(),
         http_port: cfg.ports.http,
         https_port: cfg.ports.https,
+        smtp_port: cfg.ports.smtp,
+        dashboard_port: cfg.ports.dashboard,
         lan_enabled: cfg.lan.enabled,
         lan_ip: detect_lan_ip(),
         lan_has_password: cfg
@@ -194,6 +213,92 @@ async fn api_quickapp(
         Ok(msg) => Json(serde_json::json!({ "ok": true, "message": msg })),
         Err(e) => Json(serde_json::json!({ "ok": false, "message": e.to_string() })),
     }
+}
+
+async fn api_update_ports(
+    State(state): State<AppState>,
+    Json(req): Json<PortsUpdateReq>,
+) -> impl IntoResponse {
+    let mut cfg = state.config.write().await;
+    if let Some(p) = req.http {
+        cfg.ports.http = p;
+    }
+    if let Some(p) = req.https {
+        cfg.ports.https = p;
+    }
+    if let Some(p) = req.dashboard {
+        cfg.ports.dashboard = p;
+    }
+    if let Some(p) = req.smtp {
+        cfg.ports.smtp = p;
+    }
+    if let Some(p) = req.mysql {
+        cfg.ports.mysql = p;
+    }
+    if let Some(p) = req.redis {
+        cfg.ports.redis = p;
+    }
+    if let Some(svc_ports) = req.service_ports {
+        for (name, p) in svc_ports {
+            if let Some(svc) = cfg.services.get_mut(&name) {
+                svc.port = Some(p);
+                if name == "php" {
+                    svc.args = vec!["-b".into(), format!("127.0.0.1:{p}")];
+                } else if name == "redis" {
+                    svc.args = vec!["--port".into(), p.to_string()];
+                }
+            }
+        }
+    }
+    match cfg.save() {
+        Ok(_) => Json(serde_json::json!({
+            "ok": true,
+            "message": "Ports saved to elephost.toml. Restart Elephost for HTTP/HTTPS/SMTP changes to take effect."
+        })),
+        Err(e) => Json(serde_json::json!({ "ok": false, "message": e.to_string() })),
+    }
+}
+
+async fn api_list_logs(State(state): State<AppState>) -> impl IntoResponse {
+    let logs_dir = state.config.read().await.general.logs_dir.clone();
+    let mut files = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&logs_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file() {
+                if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                    files.push(name.to_string());
+                }
+            }
+        }
+    }
+    files.sort();
+    Json(files)
+}
+
+async fn api_read_log(
+    State(state): State<AppState>,
+    AxumPath(name): AxumPath<String>,
+) -> impl IntoResponse {
+    let safe_name = sanitize_rel_path(&name);
+    let log_path = state.config.read().await.general.logs_dir.join(safe_name);
+    let content = std::fs::read_to_string(&log_path).unwrap_or_default();
+    let lines: Vec<&str> = content.lines().collect();
+    let start = lines.len().saturating_sub(150);
+    Json(serde_json::json!({
+        "name": name,
+        "content": lines[start..].join("\n")
+    }))
+}
+
+async fn api_clear_log(
+    State(state): State<AppState>,
+    AxumPath(name): AxumPath<String>,
+) -> impl IntoResponse {
+    let safe_name = sanitize_rel_path(&name);
+    let log_path = state.config.read().await.general.logs_dir.join(safe_name);
+    let _ = std::fs::write(&log_path, "");
+    Json(serde_json::json!({ "ok": true }))
 }
 
 pub fn build_proxy_router(state: AppState) -> Router {
