@@ -30,9 +30,14 @@
 irm https://raw.githubusercontent.com/yangzan-minstack/elephost/main/install.ps1 | iex
 ```
 
-### Linux / macOS / Android (Termux)
+### Linux / Android (Termux)
 ```sh
 curl -fsSL https://raw.githubusercontent.com/yangzan-minstack/elephost/main/install.sh | sh
+```
+
+### MacOs
+```sh
+cargo install --git https://github.com/yangzan-minstack/elephost
 ```
 
 ### Linux Debian / Ubuntu (`.deb`)
