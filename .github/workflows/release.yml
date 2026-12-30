@@ -46,13 +46,23 @@ jobs:
       fail-fast: false
       matrix:
         target: [x86_64-apple-darwin, aarch64-apple-darwin]
-    runs-on: macos-14
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - run: cargo build --release --target ${{ matrix.target }}
+      - name: Install Zig and macOS SDK
+        run: |
+          curl -fsSL https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz | tar -xJ -C /tmp
+          echo "/tmp/zig-linux-x86_64-0.13.0" >> "$GITHUB_PATH"
+          curl -fsSL https://github.com/joseluisq/MacOSX-SDKs/releases/download/14.5/MacOSX14.5.sdk.tar.xz | tar -xJ -C /tmp
+      - uses: taiki-e/install-action@cargo-zigbuild
+      - name: Build macOS binary
+        env:
+          SDKROOT: /tmp/MacOSX14.5.sdk
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: cargo zigbuild --release --target ${{ matrix.target }}
       - run: |
           ARCH="${{ matrix.target == 'aarch64-apple-darwin' && 'aarch64' || 'x86_64' }}"
           tar -czf "elephost-macos-${ARCH}.tar.gz" -C "target/${{ matrix.target }}/release" elephost
