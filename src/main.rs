@@ -159,6 +159,7 @@ async fn main() -> Result<()> {
             println!("  bin/      -> {}", cfg.general.bin_dir.display());
             println!("  Auto-vhosts discovered: {added}");
             if !no_ui {
+                prompt_shortcuts(&root);
                 ensure_daemon_and_open_ui(&root, cfg.ports.dashboard);
             }
         }
@@ -611,5 +612,124 @@ fn launch_popup_ui(url: &str) {
             }
         }
         let _ = spawn_detached("xdg-open", &[url]);
+    }
+}
+
+fn ask_yes_no(question: &str) -> bool {
+    use std::io::{self, Write};
+    print!("{question} (y/n): ");
+    let _ = io::stdout().flush();
+    let mut input = String::new();
+    if io::stdin().read_line(&mut input).is_ok() {
+        let ans = input.trim().to_lowercase();
+        return ans == "y" || ans == "yes";
+    }
+    false
+}
+
+fn prompt_shortcuts(root: &std::path::Path) {
+    if is_android() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+
+    if ask_yes_no("  Add Elephost shortcut to Desktop?") {
+        match create_shortcut(&exe, root, ShortcutTarget::Desktop) {
+            Ok(p) => println!("  {} Desktop shortcut created: {}", "✔".green().bold(), p.display()),
+            Err(e) => warn!("Failed to create Desktop shortcut: {e}"),
+        }
+    }
+
+    if ask_yes_no("  Add Elephost shortcut to Start Menu?") {
+        match create_shortcut(&exe, root, ShortcutTarget::StartMenu) {
+            Ok(p) => println!("  {} Start Menu shortcut created: {}", "✔".green().bold(), p.display()),
+            Err(e) => warn!("Failed to create Start Menu shortcut: {e}"),
+        }
+    }
+}
+
+enum ShortcutTarget {
+    Desktop,
+    StartMenu,
+}
+
+fn create_shortcut(
+    exe: &std::path::Path,
+    root: &std::path::Path,
+    target: ShortcutTarget,
+) -> Result<PathBuf> {
+    #[cfg(windows)]
+    {
+        let folder_expr = match target {
+            ShortcutTarget::Desktop => "[Environment]::GetFolderPath('Desktop')",
+            ShortcutTarget::StartMenu => "[Environment]::GetFolderPath('Programs')",
+        };
+        let exe_str = exe.display().to_string().replace('\'', "''");
+        let root_str = root.display().to_string().replace('\'', "''");
+        let ps_script = format!(
+            "$dir = {folder_expr}; \
+             $lnk = Join-Path $dir 'Elephost.lnk'; \
+             $ws = New-Object -ComObject WScript.Shell; \
+             $sc = $ws.CreateShortcut($lnk); \
+             $sc.TargetPath = '{exe_str}'; \
+             $sc.Arguments = '--home \"{root_str}\" ui'; \
+             $sc.WorkingDirectory = '{root_str}'; \
+             $sc.WindowStyle = 7; \
+             $sc.Description = 'Elephost Control Panel'; \
+             $sc.Save(); \
+             Write-Output $lnk"
+        );
+        let out = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command", &ps_script])
+            .output()?;
+        if !out.status.success() {
+            anyhow::bail!("{}", String::from_utf8_lossy(&out.stderr));
+        }
+        let path_str = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        return Ok(PathBuf::from(path_str));
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+        let dir = match target {
+            ShortcutTarget::Desktop => home.join("Desktop"),
+            ShortcutTarget::StartMenu => home.join(".local/share/applications"),
+        };
+        std::fs::create_dir_all(&dir)?;
+        let desktop_file = dir.join("elephost.desktop");
+        let content = format!(
+            "[Desktop Entry]\n\
+             Type=Application\n\
+             Name=Elephost\n\
+             Comment=Elephost Local Dev Server\n\
+             Exec=\"{}\" --home \"{}\" ui\n\
+             Terminal=false\n\
+             Categories=Development;WebDevelopment;\n",
+            exe.display(),
+            root.display()
+        );
+        std::fs::write(&desktop_file, content)?;
+        return Ok(desktop_file);
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+        let dir = match target {
+            ShortcutTarget::Desktop => home.join("Desktop"),
+            ShortcutTarget::StartMenu => home.join("Applications"),
+        };
+        std::fs::create_dir_all(&dir)?;
+        let launcher = dir.join("Elephost.command");
+        let content = format!(
+            "#!/bin/sh\n\"{}\" --home \"{}\" ui\n",
+            exe.display(),
+            root.display()
+        );
+        std::fs::write(&launcher, content)?;
+        return Ok(launcher);
     }
 }
