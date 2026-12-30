@@ -1,0 +1,113 @@
+name: Release Multi-Platform Binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release
+      - run: Copy-Item target/release/elephost.exe elephost-windows-x86_64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elephost-windows-x86_64
+          path: elephost-windows-x86_64.exe
+
+  build-linux-and-deb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@cargo-deb
+      - run: cargo build --release
+      - run: cargo deb --no-build
+      - run: |
+          tar -czf elephost-linux-x86_64.tar.gz -C target/release elephost
+          cp target/debian/*.deb elephost-linux-amd64.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elephost-linux-x86_64
+          path: |
+            elephost-linux-x86_64.tar.gz
+            elephost-linux-amd64.deb
+
+  build-macos:
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-apple-darwin, aarch64-apple-darwin]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install Zig and macOS SDK
+        run: |
+          curl -fsSL https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz | tar -xJ -C /tmp
+          echo "/tmp/zig-linux-x86_64-0.13.0" >> "$GITHUB_PATH"
+          curl -fsSL https://github.com/joseluisq/MacOSX-SDKs/releases/download/14.5/MacOSX14.5.sdk.tar.xz | tar -xJ -C /tmp
+      - uses: taiki-e/install-action@cargo-zigbuild
+      - name: Build macOS binary
+        env:
+          SDKROOT: /tmp/MacOSX14.5.sdk
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: cargo zigbuild --release --target ${{ matrix.target }}
+      - run: |
+          ARCH="${{ matrix.target == 'aarch64-apple-darwin' && 'aarch64' || 'x86_64' }}"
+          tar -czf "elephost-macos-${ARCH}.tar.gz" -C "target/${{ matrix.target }}/release" elephost
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elephost-macos-${{ matrix.target }}
+          path: elephost-macos-*.tar.gz
+
+  build-android:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r26d
+      - name: Build for Android aarch64
+        env:
+          NDK_BIN: ${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin
+        run: |
+          export CC_aarch64_linux_android="${NDK_BIN}/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="${NDK_BIN}/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${NDK_BIN}/aarch64-linux-android24-clang"
+          cargo build --release --target aarch64-linux-android
+          tar -czf elephost-android-aarch64.tar.gz -C target/aarch64-linux-android/release elephost
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elephost-android-aarch64
+          path: elephost-android-aarch64.tar.gz
+
+  publish-release:
+    needs: [build-windows, build-linux-and-deb, build-macos, build-android]
+    if: always() && (needs.build-windows.result == 'success' || needs.build-linux-and-deb.result == 'success') && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          fail_on_unmatched_files: false
