@@ -17,14 +17,14 @@
 </p>
 
 <p align="center">
-  <img src="assets/memory-usage.png" alt="Elephost Memory Footprint (~5.4 MB RAM)" width="760" />
+  <img src="assets/memory-usage.png" alt="Elephost Memory Footprint (0.9–6 MB RAM)" width="760" />
 </p>
 
 ---
 
 ## What It Do?
 
-- **Stupid Light & Stupid Fast**: One native Rust binary sippin' ~5.4 MB of RAM and bootin' up instant.
+- **Stupid Light & Stupid Fast**: One native Rust binary sippin' only 1–6 MB of RAM and bootin' up instant.
 - **Pulls Up Everywhere**: Runs clean on Windows, Linux, macOS, and Android (Termux).
 - **Dark Mode Control Panel**: Pops right up when you hit `elephost init` — clean XAMPP-style UI with live logs at the bottom.
 - **WiFi / LAN Sharing + Custom Password**: Put the homies or your phone on the same WiFi onto your local server. Comes with a custom password lock (admin can peep/hide it), live connected devices list, activity dropdown, and a **Kick / Allow** button (kicked devices get hit with a glitchy `404` screen).
@@ -88,3 +88,31 @@ elephost status
 # 6. Shut down Elephost and every running service
 elephost stop
 ```
+
+---
+
+## Troubleshooting (If Your OS Blocks Elephost)
+
+Since Elephost is a fresh indie open-source binary (not signed with a pricey corporate cert yet), your OS might get suspicious and block it. Here's how to tell it to chill:
+
+### Windows (Defender / SmartScreen / Smart App Control)
+- **If SmartScreen blocks it**: Run `Unblock-File "$env:LOCALAPPDATA\elephost\bin\elephost.exe"` in PowerShell, or click **More info -> Run anyway**.
+- **If Windows Defender flags it**: Open **Windows Security -> Virus & threat protection -> Protection history**, allow `elephost.exe`, or add `%LOCALAPPDATA%\elephost\bin` to **Exclusions**.
+- **If you see `An Application Control policy has blocked this file`**: Open **Windows Security -> App & browser control -> Smart App Control settings** and switch it to **Off** *(heads up: on Windows 11, once you turn Smart App Control off, you can't turn it back on without resetting Windows)*.
+
+### macOS (Gatekeeper)
+- If macOS says *"cannot be opened because the developer cannot be verified"*, strip the quarantine flag in Terminal:
+  ```sh
+  xattr -d com.apple.quarantine "$(which elephost)"
+  ```
+- Or go to **System Settings -> Privacy & Security** and hit **Allow Anyway**.
+
+### Linux
+- If you grabbed the portable `.tar.gz` manually and get `Permission denied`, make it executable first:
+  ```sh
+  chmod +x elephost
+  ```
+
+### Android (Termux)
+- Make sure the binary is executable (`chmod +x $PREFIX/bin/elephost`).
+- Android blocks non-root apps from using ports under `1024` — Elephost already defaults to `8080`/`8443` on Termux, or you can pass `--port 8080` manually.
