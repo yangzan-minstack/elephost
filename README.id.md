@@ -32,7 +32,7 @@
 - **Enteng Banget & Ngebut**: Cuma pakai sekitar ~5.4 MB RAM dan langsung nyala dalam sekejap.
 - **Lintas Platform**: Jalan mulus di Windows, Linux, macOS, dan Android (Termux).
 - **Control Panel Dark Mode**: Begitu ketik `elephost init`, langsung muncul jendela UI ala XAMPP versi gelap lengkap sama live log di bawahnya.
-- **Share ke WiFi / LAN + Password Kustom**: Mau buka proyek dari HP atau laptop teman di satu WiFi? Bisa! Tinggal aktifkan LAN Sharing dan pasang password sendiri (admin bisa intip/sembunyikan password, lihat daftar perangkat yang masuk, cek aktivitasnya lewat dropdown, sampai **Kick / Allow** yang langsung ngasih layar `404` glitch).
+- **Share ke WiFi / LAN + Password Kustom**: Mau buka proyek dari HP atau laptop teman di satu WiFi? Bisa! Tinggal aktifkan LAN Sharing dan pasang password sendiri (admin bisa intip/sembunyikan password, lihat daftar perangkat yang masuk, cek aktivitasnya lewat dropdown, sampai **Kick / Allow** yang langsung ngasih layar `404`).
 - **Pretty URLs (`*.test`)**: Taruh folder proyek di `www/`, langsung dapet domain `.test` otomatis (termasuk folder `public/` buat Laravel/Symfony), plus `elephost vhost sync` buat nulis ke file hosts.
 - **SSL / HTTPS Lokal Bawaan**: Bikin sertifikat CA & domain lokal langsung di Rust (`rcgen` + `rustls`), nggak perlu install OpenSSL lagi.
 - **Auto-Deteksi Runtime**: Mendukung folder portabel ala Laragon (`bin/<tool>/<version>/`) dan otomatis mendeteksi PHP, MySQL/MariaDB, Nginx, Apache, Redis, Node, dan Python yang sudah ada di perangkat kamu.
