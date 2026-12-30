@@ -150,6 +150,8 @@ async fn main() -> Result<()> {
             let mut cfg = ElephostConfig::load_or_create(&root)?;
             let added = cfg.scan_auto_vhosts();
             cfg.save()?;
+            let domains: Vec<String> = cfg.vhosts.iter().map(|v| v.domain.clone()).collect();
+            let hosts_synced = hosts::sync_hosts(&domains).is_ok();
             println!(
                 "{} Elephost initialized at {}",
                 "✔".green().bold(),
@@ -158,6 +160,12 @@ async fn main() -> Result<()> {
             println!("  www/      -> {}", cfg.general.www_dir.display());
             println!("  bin/      -> {}", cfg.general.bin_dir.display());
             println!("  Auto-vhosts discovered: {added}");
+            if !domains.is_empty() && !hosts_synced {
+                println!(
+                    "  {} To use *.test URLs, click 'Sync Hosts' in Pretty URLs tab or run 'elephost vhost sync' as Admin.",
+                    "!".yellow().bold()
+                );
+            }
             if !no_ui {
                 prompt_shortcuts(&root);
                 if is_port_open(cfg.ports.dashboard) {
@@ -336,6 +344,8 @@ async fn main() -> Result<()> {
         Commands::New { name, template } => {
             let mut cfg = ElephostConfig::load_or_create(&root)?;
             let msg = create_quick_app(&mut cfg, &name, &template)?;
+            let domains: Vec<String> = cfg.vhosts.iter().map(|v| v.domain.clone()).collect();
+            let _ = hosts::sync_hosts(&domains);
             println!("{} {msg}", "✔".green().bold());
         }
         Commands::Vhost { action } => {

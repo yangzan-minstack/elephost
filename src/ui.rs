@@ -219,6 +219,10 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
       </div>
 
       <div id="tab-vhosts" class="table-wrap" style="display:none">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border);gap:8px;flex-wrap:wrap">
+          <span id="vhost-sync-msg" style="font-size:11px;color:var(--muted)">Click Sync Hosts so <code>*.test</code> domains resolve in your browser.</span>
+          <button class="primary" onclick="syncVhosts()">Sync Hosts (*.test)</button>
+        </div>
         <table>
           <thead><tr><th>Domain</th><th>Document Root</th><th>SSL</th></tr></thead>
           <tbody id="vhosts-body"></tbody>
@@ -459,7 +463,8 @@ async function refreshAll() {
   vb.innerHTML = '';
   for (const v of data.vhosts) {
     const tr = document.createElement('tr');
-    const url = `http://${v.domain}:${data.http_port}`;
+    const portSuffix = (data.http_port === 80) ? '' : `:${data.http_port}`;
+    const url = `http://${v.domain}${portSuffix}`;
     tr.innerHTML = `<td><a href="${url}" target="_blank">${v.domain}</a></td><td style="font-size:12px;color:var(--muted)">${v.document_root}</td><td>${v.ssl ? '<svg class="ico" style="color:var(--green)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>' : '-'}</td>`;
     vb.appendChild(tr);
   }
@@ -640,6 +645,16 @@ async function clearSelectedLog() {
   await fetch(`/api/logs/${encodeURIComponent(name)}`, { method: 'DELETE' });
   addLog('logs', `Cleared ${name}`);
   loadSelectedLog();
+}
+
+async function syncVhosts() {
+  const msgEl = document.getElementById('vhost-sync-msg');
+  msgEl.textContent = 'Syncing hosts file...';
+  const res = await fetch('/api/vhosts/sync', { method: 'POST' });
+  const data = await res.json();
+  msgEl.textContent = data.message;
+  addLog('vhosts', data.message);
+  refreshAll();
 }
 
 async function openServiceLog(svc) {

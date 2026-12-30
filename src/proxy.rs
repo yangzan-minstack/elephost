@@ -118,6 +118,7 @@ pub fn build_dashboard_router(state: AppState) -> Router {
         .route("/api/logs", get(api_list_logs))
         .route("/api/logs/:name", get(api_read_log))
         .route("/api/logs/:name", delete(api_clear_log))
+        .route("/api/vhosts/sync", post(api_sync_vhosts))
         .route("/api/shutdown", post(api_shutdown))
         .layer(middleware::from_fn_with_state(state.clone(), lan_auth_middleware))
         .layer(CorsLayer::permissive())
@@ -379,6 +380,50 @@ async fn api_clear_log(
     let log_path = state.config.read().await.general.logs_dir.join(safe_name);
     let _ = std::fs::write(&log_path, "");
     Json(serde_json::json!({ "ok": true }))
+}
+
+async fn api_sync_vhosts(State(state): State<AppState>) -> impl IntoResponse {
+    let mut cfg = state.config.write().await;
+    cfg.scan_auto_vhosts();
+    let _ = cfg.save();
+    let domains: Vec<String> = cfg.vhosts.iter().map(|v| v.domain.clone()).collect();
+    let root = cfg.general.root_dir.clone();
+    drop(cfg);
+
+    match crate::hosts::sync_hosts(&domains) {
+        Ok(count) => Json(serde_json::json!({
+            "ok": true,
+            "message": format!("Synced {count} *.test domains to hosts file.")
+        })),
+        Err(e) => {
+            #[cfg(windows)]
+            {
+                if let Ok(exe) = std::env::current_exe() {
+                    let exe_s = exe.display().to_string().replace('\'', "''");
+                    let root_s = root.display().to_string().replace('\'', "''");
+                    let ps = format!(
+                        "Start-Process -FilePath '{exe_s}' -ArgumentList '--home \"{root_s}\" vhost sync' -Verb RunAs -WindowStyle Hidden -Wait"
+                    );
+                    if let Ok(out) = std::process::Command::new("powershell.exe")
+                        .args(["-NoProfile", "-Command", &ps])
+                        .output()
+                    {
+                        if out.status.success() {
+                            return Json(serde_json::json!({
+                                "ok": true,
+                                "message": format!("Synced {} *.test domains to Windows hosts (Admin).", domains.len())
+                            }));
+                        }
+                    }
+                }
+            }
+            let _ = root;
+            Json(serde_json::json!({
+                "ok": false,
+                "message": format!("Failed to sync hosts: {e}")
+            }))
+        }
+    }
 }
 
 pub fn build_proxy_router(state: AppState) -> Router {
