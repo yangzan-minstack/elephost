@@ -138,6 +138,7 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
   }
   .ico { width: 14px; height: 14px; flex-shrink: 0; vertical-align: middle; }
   .btn-ico { display: inline-flex; align-items: center; gap: 6px; }
+  .act-group { display: flex; gap: 6px; align-items: center; }
   .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
   .tab {
     padding: 3px 8px; border-radius: 4px; font-size: 11px; cursor: pointer;
@@ -455,7 +456,7 @@ async function refreshAll() {
     const btn = s.running
       ? `<button class="stop" onclick="toggleService('${s.name}','stop')">Stop</button>`
       : `<button class="start" onclick="toggleService('${s.name}','start')">Start</button>`;
-    tr.innerHTML = `<td><strong>${s.name}</strong></td><td>${pill}</td><td>${s.pid ?? '-'}</td><td>${s.port ?? '-'}</td><td style="display:flex;gap:6px">${btn}<button onclick="openServiceLog('${s.name}')">Logs</button></td>`;
+    tr.innerHTML = `<td><strong>${s.name}</strong></td><td>${pill}</td><td>${s.pid ?? '-'}</td><td>${s.port ?? '-'}</td><td><div class="act-group">${btn}<button onclick="openServiceLog('${s.name}')">Logs</button></div></td>`;
     sb.appendChild(tr);
   }
 
