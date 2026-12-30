@@ -27,7 +27,7 @@
 - **Stupid Light & Stupid Fast**: One native Rust binary sippin' only 1–6 MB of RAM and bootin' up instant.
 - **Pulls Up Everywhere**: Runs clean on Windows, Linux, macOS, and Android (Termux).
 - **Dark Mode Control Panel**: Pops right up when you hit `elephost init` — clean XAMPP-style UI with live logs at the bottom.
-- **WiFi / LAN Sharing + Custom Password**: Put the homies or your phone on the same WiFi onto your local server. Comes with a custom password lock (admin can peep/hide it), live connected devices list, activity dropdown, and a **Kick / Allow** button (kicked devices get hit with a glitchy `404` screen).
+- **WiFi / LAN Sharing + Custom Password**: Put the homies or your phone on the same WiFi onto your local server. Comes with a custom password lock (admin can peep/hide it), live connected devices list, activity dropdown, and a **Kick / Allow** button (kicked devices get hit with a `404` screen).
 - **Pretty URLs (`*.test`)**: Toss a folder into `www/` and boom — instant `.test` domain (even catches `public/` for Laravel/Symfony), plus `elephost vhost sync` / **Sync Hosts** button to lock it in your hosts file.
 - **Built-in Local SSL/HTTPS**: Pure-Rust local CA and domain certs (`rcgen` + `rustls`), ain't no need for external OpenSSL.
 - **Auto-Spots Your Runtimes**: Rocks Laragon-style `bin/<tool>/<version>/` folders and auto-detects PHP, MySQL/MariaDB, Nginx, Apache, Redis, Node, and Python already sittin' on your rig.
