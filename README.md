@@ -8,11 +8,6 @@
   Inspired by Laragon &amp; XAMPP, works on Windows, Linux, macOS, and Android (Termux).
 </p>
 
-<p align="center">
-  <a href="README.id.md"><img src="https://img.shields.io/badge/IND-Bahasa_Indonesia-2ea44f?style=for-the-badge" alt="IND" /></a>
-  <a href="README.md"><img src="https://img.shields.io/badge/ENG-English-f97316?style=for-the-badge" alt="ENG" /></a>
-</p>
-
 ---
 
 ## Screenshots
