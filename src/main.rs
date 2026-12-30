@@ -205,6 +205,7 @@ async fn main() -> Result<()> {
                 config: Arc::new(RwLock::new(cfg)),
                 supervisor: supervisor.clone(),
                 mail_store: mail_store.clone(),
+                lan_clients: Arc::new(RwLock::new(std::collections::BTreeMap::new())),
             };
 
             println!("{}", "🐘 Elephost Local Dev Server".bold().cyan());

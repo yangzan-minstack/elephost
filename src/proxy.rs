@@ -13,6 +13,7 @@ use axum::routing::{delete, get, post};
 use axum::Router;
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -23,11 +24,22 @@ use tokio_rustls::TlsAcceptor;
 use tower_http::cors::CorsLayer;
 use tracing::{info, warn};
 
+#[derive(Debug, Clone, Serialize)]
+pub struct LanClientInfo {
+    pub ip: String,
+    pub user_agent: String,
+    pub first_seen: String,
+    pub last_seen: String,
+    pub kicked: bool,
+    pub activities: Vec<String>,
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub config: Arc<RwLock<ElephostConfig>>,
     pub supervisor: Supervisor,
     pub mail_store: MailStore,
+    pub lan_clients: Arc<RwLock<BTreeMap<String, LanClientInfo>>>,
 }
 
 const LOGO_BYTES: &[u8] = include_bytes!("../assets/logo.jpg");
@@ -44,6 +56,7 @@ struct StatusResponse {
     lan_enabled: bool,
     lan_ip: Option<String>,
     lan_has_password: bool,
+    lan_password: Option<String>,
     vhosts: Vec<VhostConfig>,
     services: Vec<ServiceItem>,
 }
@@ -86,12 +99,21 @@ pub fn build_dashboard_router(state: AppState) -> Router {
         .route("/logo.jpg", get(|| async {
             ([(axum::http::header::CONTENT_TYPE, "image/jpeg")], LOGO_BYTES)
         }))
+        .route("/manifest.webmanifest", get(|| async {
+            (
+                [(axum::http::header::CONTENT_TYPE, "application/manifest+json")],
+                r##"{"name":"Elephost Control Panel","short_name":"Elephost","start_url":"/","display":"standalone","background_color":"#111318","theme_color":"#111318","icons":[{"src":"/logo.jpg","sizes":"512x512","type":"image/jpeg"}]}"##,
+            )
+        }))
         .route("/api/status", get(api_status))
         .route("/api/services/:name/:action", post(api_service_action))
         .route("/api/mail", get(api_list_mail))
         .route("/api/mail", delete(api_clear_mail))
         .route("/api/quickapp", post(api_quickapp))
         .route("/api/lan", post(api_update_lan))
+        .route("/api/lan/clients", get(api_list_lan_clients))
+        .route("/api/lan/clients/:ip/kick", post(api_kick_lan_client))
+        .route("/api/lan/clients/:ip/unkick", post(api_unkick_lan_client))
         .route("/api/ports", post(api_update_ports))
         .route("/api/logs", get(api_list_logs))
         .route("/api/logs/:name", get(api_read_log))
@@ -101,7 +123,15 @@ pub fn build_dashboard_router(state: AppState) -> Router {
         .with_state(state)
 }
 
-async fn api_status(State(state): State<AppState>) -> Json<StatusResponse> {
+async fn api_status(
+    State(state): State<AppState>,
+    req: Request<Body>,
+) -> Json<StatusResponse> {
+    let is_local = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ci| ci.0.ip().is_loopback())
+        .unwrap_or(true);
     let cfg = state.config.read().await;
     let running = state.supervisor.statuses().await;
     let mut services = Vec::new();
@@ -130,6 +160,7 @@ async fn api_status(State(state): State<AppState>) -> Json<StatusResponse> {
             .as_deref()
             .map(|p| !p.is_empty())
             .unwrap_or(false),
+        lan_password: if is_local { cfg.lan.password.clone() } else { None },
         vhosts: cfg.vhosts.clone(),
         services,
     })
@@ -158,6 +189,44 @@ async fn api_update_lan(
         "lan_ip": detect_lan_ip(),
         "lan_has_password": cfg.lan.password.as_deref().map(|p| !p.is_empty()).unwrap_or(false)
     }))
+}
+
+async fn api_list_lan_clients(State(state): State<AppState>) -> impl IntoResponse {
+    let guard = state.lan_clients.read().await;
+    let list: Vec<LanClientInfo> = guard.values().cloned().collect();
+    Json(list)
+}
+
+async fn api_kick_lan_client(
+    State(state): State<AppState>,
+    AxumPath(ip): AxumPath<String>,
+) -> impl IntoResponse {
+    let mut guard = state.lan_clients.write().await;
+    if let Some(client) = guard.get_mut(&ip) {
+        client.kicked = true;
+        client.activities.push(format!(
+            "[{}] ⛔ Kicked by admin",
+            chrono::Local::now().format("%H:%M:%S")
+        ));
+        return Json(serde_json::json!({ "ok": true }));
+    }
+    Json(serde_json::json!({ "ok": false, "error": "Client not found" }))
+}
+
+async fn api_unkick_lan_client(
+    State(state): State<AppState>,
+    AxumPath(ip): AxumPath<String>,
+) -> impl IntoResponse {
+    let mut guard = state.lan_clients.write().await;
+    if let Some(client) = guard.get_mut(&ip) {
+        client.kicked = false;
+        client.activities.push(format!(
+            "[{}] ✔ Unblocked by admin",
+            chrono::Local::now().format("%H:%M:%S")
+        ));
+        return Json(serde_json::json!({ "ok": true }));
+    }
+    Json(serde_json::json!({ "ok": false, "error": "Client not found" }))
 }
 
 async fn api_service_action(
@@ -397,19 +466,66 @@ fn lan_login_html(error: Option<&str>) -> String {
     )
 }
 
+async fn record_lan_activity(
+    state: &AppState,
+    ip: &str,
+    user_agent: &str,
+    method: &str,
+    path: &str,
+    host: &str,
+) {
+    let now = chrono::Local::now().format("%H:%M:%S").to_string();
+    let entry = format!("[{now}] {method} {path} ({host})");
+    let mut guard = state.lan_clients.write().await;
+    let info = guard.entry(ip.to_string()).or_insert_with(|| LanClientInfo {
+        ip: ip.to_string(),
+        user_agent: user_agent.to_string(),
+        first_seen: now.clone(),
+        last_seen: now.clone(),
+        kicked: false,
+        activities: Vec::new(),
+    });
+    info.last_seen = now;
+    if !user_agent.is_empty() {
+        info.user_agent = user_agent.to_string();
+    }
+    info.activities.push(entry);
+    if info.activities.len() > 50 {
+        let excess = info.activities.len() - 50;
+        info.activities.drain(0..excess);
+    }
+}
+
 async fn lan_auth_middleware(
     State(state): State<AppState>,
     req: Request<Body>,
     next: Next,
 ) -> Response<Body> {
-    let is_loopback = req
+    let peer_ip = req
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
-        .map(|ci| ci.0.ip().is_loopback())
-        .unwrap_or(true);
+        .map(|ci| ci.0.ip());
 
+    let is_loopback = peer_ip.map(|ip| ip.is_loopback()).unwrap_or(true);
     if is_loopback {
         return next.run(req).await;
+    }
+
+    let ip_str = peer_ip
+        .map(|ip| ip.to_string())
+        .unwrap_or_else(|| "unknown".to_string());
+
+    {
+        let guard = state.lan_clients.read().await;
+        if let Some(c) = guard.get(&ip_str) {
+            if c.kicked {
+                return (
+                    StatusCode::FORBIDDEN,
+                    "403 Forbidden — You have been disconnected by the Elephost admin.",
+                )
+                    .into_response();
+            }
+        }
     }
 
     let lan_cfg = state.config.read().await.lan.clone();
@@ -421,7 +537,23 @@ async fn lan_auth_middleware(
             .into_response();
     }
 
+    let ua = req
+        .headers()
+        .get("user-agent")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("-")
+        .to_string();
+    let method_str = req.method().as_str().to_string();
+    let path_str = req.uri().path().to_string();
+    let host_str = req
+        .headers()
+        .get("host")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("-")
+        .to_string();
+
     let Some(expected_pw) = lan_cfg.password.filter(|p| !p.is_empty()) else {
+        record_lan_activity(&state, &ip_str, &ua, &method_str, &path_str, &host_str).await;
         return next.run(req).await;
     };
 
@@ -440,6 +572,7 @@ async fn lan_auth_middleware(
             }
         }
         if submitted == expected_pw {
+            record_lan_activity(&state, &ip_str, &ua, "LOGIN", "/__elephost_auth", &host_str).await;
             return Response::builder()
                 .status(StatusCode::SEE_OTHER)
                 .header("location", "/")
@@ -468,6 +601,7 @@ async fn lan_auth_middleware(
         .unwrap_or(false);
 
     if cookie_ok || header_ok {
+        record_lan_activity(&state, &ip_str, &ua, &method_str, &path_str, &host_str).await;
         return next.run(req).await;
     }
 
