@@ -552,6 +552,85 @@ async fn record_lan_activity(
     }
 }
 
+fn lan_kicked_html() -> &'static str {
+    r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>404 — Disconnected</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #000;
+    color: #fff;
+    font-family: "Segoe UI", system-ui, monospace;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 24px;
+    overflow: hidden;
+  }
+  .glitch {
+    position: relative;
+    font-size: clamp(72px, 18vw, 140px);
+    font-weight: 900;
+    letter-spacing: 8px;
+    color: #fff;
+    animation: skew 2.5s infinite linear alternate-reverse;
+  }
+  .glitch::before, .glitch::after {
+    content: attr(data-text);
+    position: absolute;
+    inset: 0;
+  }
+  .glitch::before {
+    left: 3px;
+    text-shadow: -3px 0 #ff0055;
+    animation: glitch-1 1.6s infinite linear alternate-reverse;
+  }
+  .glitch::after {
+    left: -3px;
+    text-shadow: 3px 0 #00e5ff;
+    animation: glitch-2 1.2s infinite linear alternate-reverse;
+  }
+  .msg {
+    margin-top: 14px;
+    font-size: 14px;
+    color: #a1a1aa;
+    letter-spacing: 0.4px;
+  }
+  @keyframes glitch-1 {
+    0%   { clip-path: inset(12% 0 72% 0); }
+    25%  { clip-path: inset(58% 0 18% 0); }
+    50%  { clip-path: inset(30% 0 45% 0); }
+    75%  { clip-path: inset(75% 0 8% 0); }
+    100% { clip-path: inset(5% 0 80% 0); }
+  }
+  @keyframes glitch-2 {
+    0%   { clip-path: inset(68% 0 10% 0); }
+    25%  { clip-path: inset(15% 0 60% 0); }
+    50%  { clip-path: inset(48% 0 28% 0); }
+    75%  { clip-path: inset(8% 0 74% 0); }
+    100% { clip-path: inset(80% 0 4% 0); }
+  }
+  @keyframes skew {
+    0%, 92%, 100% { transform: skew(0deg); }
+    94% { transform: skew(4deg); }
+    97% { transform: skew(-3deg); }
+  }
+</style>
+</head>
+<body>
+  <div class="glitch" data-text="404">404</div>
+  <div class="msg">You have been disconnected by the Elephost admin.</div>
+</body>
+</html>"#
+}
+
 async fn lan_auth_middleware(
     State(state): State<AppState>,
     req: Request<Body>,
@@ -575,11 +654,7 @@ async fn lan_auth_middleware(
         let guard = state.lan_clients.read().await;
         if let Some(c) = guard.get(&ip_str) {
             if c.kicked {
-                return (
-                    StatusCode::FORBIDDEN,
-                    "403 Forbidden — You have been disconnected by the Elephost admin.",
-                )
-                    .into_response();
+                return (StatusCode::NOT_FOUND, Html(lan_kicked_html())).into_response();
             }
         }
     }
