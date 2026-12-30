@@ -16,18 +16,27 @@ $Url = if ($Version -eq "latest") {
 Write-Host "Installing Elephost (.exe) from $Url..." -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 
+# Stop running elephost.exe so Windows does not lock the file during update
+Get-Process -Name "elephost" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 300
+
+$TempExe = "$ExePath.tmp"
 if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
-    & curl.exe -fsSL $Url -o $ExePath
+    & curl.exe -fsSL $Url -o $TempExe
     if ($LASTEXITCODE -ne 0) {
+        Remove-Item $TempExe -Force -ErrorAction SilentlyContinue
         throw "Download failed (curl exit $LASTEXITCODE). Make sure Release $Version exists on GitHub."
     }
 } else {
-    Invoke-WebRequest -Uri $Url -OutFile $ExePath -UseBasicParsing
+    Invoke-WebRequest -Uri $Url -OutFile $TempExe -UseBasicParsing
 }
 
-if (-not (Test-Path $ExePath) -or (Get-Item $ExePath).Length -eq 0) {
-    throw "Download failed: $ExePath is missing or empty."
+if (-not (Test-Path $TempExe) -or (Get-Item $TempExe).Length -eq 0) {
+    Remove-Item $TempExe -Force -ErrorAction SilentlyContinue
+    throw "Download failed: $TempExe is missing or empty."
 }
+
+Move-Item -Path $TempExe -Destination $ExePath -Force
 
 $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if ($UserPath -notlike "*$InstallDir*") {
