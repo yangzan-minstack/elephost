@@ -19,6 +19,11 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     --yellow: #eab308;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  * { scrollbar-width: thin; scrollbar-color: #2c3242 transparent; }
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #2c3242; border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: #f97316; }
   body {
     font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
     background: var(--bg);
