@@ -4,8 +4,8 @@
 
 <h1 align="center">Elephost</h1>
 <p align="center">
-  <strong>Super lightweight, portable local dev server built with Rust — no bloat, no license drama.</strong><br/>
-  Inspired by Laragon &amp; XAMPP, works on Windows, Linux, macOS, and Android (Termux).
+  <strong>Stupid light, portable local dev server built with Rust — zero bloat, zero license BS.</strong><br/>
+  Inspired by Laragon &amp; XAMPP, ridin' smooth on Windows, Linux, macOS, and Android (Termux).
 </p>
 
 ---
@@ -22,18 +22,29 @@
 
 ---
 
-## What's Inside?
+## What It Do?
 
-- **Crazy Light & Fast**: Single native Rust binary sipping ~5.4 MB of RAM with instant startup.
-- **Runs Everywhere**: Works smoothly on Windows, Linux, macOS, and Android (Termux).
-- **Dark Mode Control Panel**: Pops up automatically when you run `elephost init` — clean XAMPP-style UI with live logs.
-- **WiFi / LAN Sharing + Custom Password**: Share your local project with your phone or friends on the same WiFi. Includes a custom password lock (with admin Show/Hide), connected devices list, per-device activity dropdown, and a **Kick / Allow** button (kicked devices get a `404` page).
-- **Pretty URLs (`*.test`)**: Drop a folder in `www/` and it automatically gets a `.test` domain (even supports `public/` for Laravel/Symfony), plus `elephost vhost sync` to update your hosts file.
-- **Built-in Local SSL/HTTPS**: Pure-Rust local CA and domain certificates (`rcgen` + `rustls`), zero external OpenSSL setup needed.
-- **Auto-Detects Your Runtimes**: Supports Laragon-style `bin/<tool>/<version>/` folders and automatically picks up PHP, MySQL/MariaDB, Nginx, Apache, Redis, Node, and Python already on your system.
-- **Service Logs & Port Settings**: View or clear service logs right from the UI, and tweak ports for HTTP, HTTPS, Dashboard, SMTP, MySQL, PHP, Nginx, and Redis anytime.
-- **Built-in SMTP Mail Catcher**: Catches local emails on port `1025` so you never spam real inboxes while testing.
-- **Quick App**: Spin up a starter `php`, `static`, `node`, or `python` project in one command.
+- **Stupid Light & Stupid Fast**: One native Rust binary sippin' ~5.4 MB of RAM and bootin' up instant.
+- **Pulls Up Everywhere**: Runs clean on Windows, Linux, macOS, and Android (Termux).
+- **Dark Mode Control Panel**: Pops right up when you hit `elephost init` — clean XAMPP-style UI with live logs at the bottom.
+- **WiFi / LAN Sharing + Custom Password**: Put the homies or your phone on the same WiFi onto your local server. Comes with a custom password lock (admin can peep/hide it), live connected devices list, activity dropdown, and a **Kick / Allow** button (kicked devices get hit with a glitchy `404` screen).
+- **Pretty URLs (`*.test`)**: Toss a folder into `www/` and boom — instant `.test` domain (even catches `public/` for Laravel/Symfony), plus `elephost vhost sync` / **Sync Hosts** button to lock it in your hosts file.
+- **Built-in Local SSL/HTTPS**: Pure-Rust local CA and domain certs (`rcgen` + `rustls`), ain't no need for external OpenSSL.
+- **Auto-Spots Your Runtimes**: Rocks Laragon-style `bin/<tool>/<version>/` folders and auto-detects PHP, MySQL/MariaDB, Nginx, Apache, Redis, Node, and Python already sittin' on your rig.
+- **Service Logs & Port Settings**: Check or wipe service logs straight from the UI, and switch up ports for HTTP, HTTPS, Dashboard, SMTP, MySQL, PHP, Nginx, and Redis whenever.
+- **Built-in SMTP Mail Catcher**: Traps local test emails on port `1025` so you ain't accidentally blastin' real inboxes.
+- **Quick App**: Cook up a fresh `php`, `static`, `node`, or `python` project in one command.
+
+---
+
+## Releases (Direct Download)
+
+Wanna grab the files straight up without terminal scripts? Hit the [**GitHub Releases**](https://github.com/yangzan-minstack/elephost/releases) page or snatch the latest drop below:
+
+- **Windows (`.exe`)**: [Download `elephost-windows-x86_64.exe`](https://github.com/yangzan-minstack/elephost/releases/latest/download/elephost-windows-x86_64.exe)
+- **Linux Debian/Ubuntu (`.deb`)**: [Download `elephost-linux-amd64.deb`](https://github.com/yangzan-minstack/elephost/releases/latest/download/elephost-linux-amd64.deb)
+- **Linux Portable (`.tar.gz`)**: [Download `elephost-linux-x86_64.tar.gz`](https://github.com/yangzan-minstack/elephost/releases/latest/download/elephost-linux-x86_64.tar.gz)
+- **Android / Termux (`aarch64`)**: [Download `elephost-android-aarch64.tar.gz`](https://github.com/yangzan-minstack/elephost/releases/latest/download/elephost-android-aarch64.tar.gz)
 
 ---
 
@@ -59,21 +70,21 @@ cargo install --path .
 ## Quick Start
 
 ```sh
-# 1. Set up workspace (~/elephost) & open the Control Panel UI
+# 1. Set up your workspace (~/elephost) & pop open the Control Panel UI
 elephost init
 
-# 2. Create a starter project (auto-registers myapp.test)
+# 2. Spin up a starter project (auto-hooks myapp.test)
 elephost new myapp --template php
 
 # 3. Share on WiFi / LAN with your own custom password
 elephost lan enable --password mysecret
 
-# 4. Run the server directly in your terminal
+# 4. Run the server straight in your terminal
 elephost start
 
-# 5. Check detected runtimes (PHP, MySQL, Nginx, Redis, Node, Python)
+# 5. Peep all detected runtimes (PHP, MySQL, Nginx, Redis, Node, Python)
 elephost status
 
-# 6. Stop Elephost and all running services
+# 6. Shut down Elephost and every running service
 elephost stop
 ```
