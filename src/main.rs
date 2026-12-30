@@ -160,6 +160,9 @@ async fn main() -> Result<()> {
             println!("  Auto-vhosts discovered: {added}");
             if !no_ui {
                 prompt_shortcuts(&root);
+                if is_port_open(cfg.ports.dashboard) {
+                    let _ = send_http_post_shutdown(cfg.ports.dashboard);
+                }
                 ensure_daemon_and_open_ui(&root, cfg.ports.dashboard);
             }
         }
@@ -642,13 +645,59 @@ fn prompt_shortcuts(root: &std::path::Path) {
         }
     }
 
-    if ask_yes_no("  Add Elephost shortcut to Start Menu?") {
+    if ask_yes_no("  Pin Elephost to Start Menu?") {
         match create_shortcut(&exe, root, ShortcutTarget::StartMenu) {
-            Ok(p) => println!("  {} Start Menu shortcut created: {}", "✔".green().bold(), p.display()),
+            Ok(p) => {
+                println!(
+                    "  {} Start Menu shortcut ready: {}",
+                    "✔".green().bold(),
+                    p.display()
+                );
+                #[cfg(windows)]
+                {
+                    let _ = try_pin_to_start(&p);
+                    println!(
+                        "  {} Note: Windows 11 blocks auto-pinning to the Pinned grid. Press Win -> search 'Elephost' -> right-click -> 'Pin to Start'.",
+                        "i".cyan().bold()
+                    );
+                }
+            }
             Err(e) => warn!("Failed to create Start Menu shortcut: {e}"),
         }
     }
 }
+
+#[cfg(windows)]
+fn try_pin_to_start(lnk_path: &std::path::Path) -> bool {
+    let dir = lnk_path
+        .parent()
+        .map(|p| p.display().to_string().replace('\'', "''"))
+        .unwrap_or_default();
+    let file = lnk_path
+        .file_name()
+        .map(|f| f.to_string_lossy().replace('\'', "''"))
+        .unwrap_or_default();
+    let ps = format!(
+        "$sh = New-Object -ComObject Shell.Application; \
+         $folder = $sh.Namespace('{dir}'); \
+         if ($folder) {{ \
+           $item = $folder.ParseName('{file}'); \
+           if ($item) {{ \
+             $v = $item.Verbs() | Where-Object {{ $_.Name -replace '&','' -match 'Pin to Start|Sematkan ke Mulai' }} | Select-Object -First 1; \
+             if ($v) {{ $v.DoIt(); Write-Output 'PINNED' }} \
+           }} \
+         }}"
+    );
+    if let Ok(out) = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command", &ps])
+        .output()
+    {
+        return String::from_utf8_lossy(&out.stdout).contains("PINNED");
+    }
+    false
+}
+
+const LOGO_ICO_BYTES: &[u8] = include_bytes!("../assets/logo.ico");
 
 enum ShortcutTarget {
     Desktop,
@@ -662,12 +711,15 @@ fn create_shortcut(
 ) -> Result<PathBuf> {
     #[cfg(windows)]
     {
+        let ico_path = root.join("elephost.ico");
+        let _ = std::fs::write(&ico_path, LOGO_ICO_BYTES);
         let folder_expr = match target {
             ShortcutTarget::Desktop => "[Environment]::GetFolderPath('Desktop')",
             ShortcutTarget::StartMenu => "[Environment]::GetFolderPath('Programs')",
         };
         let exe_str = exe.display().to_string().replace('\'', "''");
         let root_str = root.display().to_string().replace('\'', "''");
+        let ico_str = ico_path.display().to_string().replace('\'', "''");
         let ps_script = format!(
             "$dir = {folder_expr}; \
              $lnk = Join-Path $dir 'Elephost.lnk'; \
@@ -676,6 +728,7 @@ fn create_shortcut(
              $sc.TargetPath = '{exe_str}'; \
              $sc.Arguments = '--home \"{root_str}\" ui'; \
              $sc.WorkingDirectory = '{root_str}'; \
+             $sc.IconLocation = '{ico_str},0'; \
              $sc.WindowStyle = 7; \
              $sc.Description = 'Elephost Control Panel'; \
              $sc.Save(); \

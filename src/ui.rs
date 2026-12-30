@@ -136,6 +136,8 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     align-items: center;
     gap: 8px;
   }
+  .ico { width: 14px; height: 14px; flex-shrink: 0; vertical-align: middle; }
+  .btn-ico { display: inline-flex; align-items: center; gap: 6px; }
   .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
   .tab {
     padding: 3px 8px; border-radius: 4px; font-size: 11px; cursor: pointer;
@@ -186,7 +188,10 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     </div>
     <div style="display:flex;align-items:center;gap:8px">
       <span class="badge" id="platform-badge">...</span>
-      <button onclick="refreshAll()">↻ Refresh</button>
+      <button class="btn-ico" onclick="refreshAll()">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+        Refresh
+      </button>
     </div>
   </div>
 
@@ -236,7 +241,10 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
           <label>Custom Access Password (optional, recommended for shared WiFi)</label>
           <div style="display:flex;gap:8px">
             <input id="lan-password" type="password" placeholder="Enter custom password..." />
-            <button id="lan-pw-eye" onclick="togglePasswordVisibility()" title="Show/Hide Password">👁 Show</button>
+            <button id="lan-pw-eye" class="btn-ico" onclick="togglePasswordVisibility()" title="Show/Hide Password">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              <span>Show</span>
+            </button>
             <button class="primary" onclick="saveLanPassword()">Save</button>
             <button onclick="clearLanPassword()">Clear</button>
           </div>
@@ -246,7 +254,10 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
         <div style="margin-top:16px;border-top:1px solid var(--border);padding-top:12px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
             <strong style="font-size:12px">Connected LAN Devices</strong>
-            <button onclick="refreshLanClients()">↻ Refresh Devices</button>
+            <button class="btn-ico" onclick="refreshLanClients()">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+              Refresh Devices
+            </button>
           </div>
           <div id="lan-clients-list" style="font-size:12px;color:var(--muted)">No LAN devices have connected yet.</div>
         </div>
@@ -255,7 +266,10 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
       <div id="tab-logs" class="table-wrap" style="display:none;padding:12px">
         <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">
           <select id="log-file-select" onchange="loadSelectedLog()" style="max-width:220px"></select>
-          <button onclick="loadSelectedLog()">↻ Refresh</button>
+          <button class="btn-ico" onclick="loadSelectedLog()">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+            Refresh
+          </button>
           <button class="stop" onclick="clearSelectedLog()">Clear Log</button>
         </div>
         <pre id="log-viewer" style="background:#0b0d11;border:1px solid var(--border);border-radius:6px;padding:10px;font-family:Consolas,monospace;font-size:12px;max-height:260px;overflow:auto;white-space:pre-wrap;color:#cbd5e1">Select a log file...</pre>
@@ -288,14 +302,38 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     </div>
 
     <div class="sidebar">
-      <button class="side-btn primary" onclick="openModal()">⚡ Quick App (New Project)</button>
-      <button class="side-btn" onclick="openLocalUrl()">🌐 Open Localhost</button>
-      <button class="side-btn" onclick="switchTabByName('lan')">📡 LAN / WiFi Share</button>
-      <button class="side-btn" onclick="switchTabByName('logs');loadLogList()">📄 Service Logs</button>
-      <button class="side-btn" onclick="switchTabByName('ports')">⚙️ Port Settings</button>
-      <button class="side-btn" onclick="switchTabByName('vhosts')">🔗 Pretty URLs (*.test)</button>
-      <button class="side-btn" onclick="switchTabByName('mail')">📬 Mail Catcher</button>
-      <button class="side-btn" onclick="refreshAll()">🩺 Refresh Status</button>
+      <button class="side-btn primary" onclick="openModal()">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        Quick App (New Project)
+      </button>
+      <button class="side-btn" onclick="openLocalUrl()">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+        Open Localhost
+      </button>
+      <button class="side-btn" onclick="switchTabByName('lan')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+        LAN / WiFi Share
+      </button>
+      <button class="side-btn" onclick="switchTabByName('logs');loadLogList()">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        Service Logs
+      </button>
+      <button class="side-btn" onclick="switchTabByName('ports')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        Port Settings
+      </button>
+      <button class="side-btn" onclick="switchTabByName('vhosts')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        Pretty URLs (*.test)
+      </button>
+      <button class="side-btn" onclick="switchTabByName('mail')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+        Mail Catcher
+      </button>
+      <button class="side-btn" onclick="refreshAll()">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        Refresh Status
+      </button>
       <div class="card" style="padding:10px;margin-top:auto;font-size:11px;color:var(--muted)">
         <strong style="color:var(--text);margin-bottom:4px">Built-in Engine</strong>
         HTTP/HTTPS Proxy, Pure-Rust SSL, SMTP :1025 &amp; Multi-Version Supervisor.
@@ -307,7 +345,7 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
 
   <div class="modal-bg" id="modal-bg">
     <div class="modal">
-      <h3>⚡ Create Quick App</h3>
+      <h3>Create Quick App</h3>
       <div class="field">
         <label>Project Name</label>
         <input id="app-name" placeholder="my-app" />
@@ -374,9 +412,9 @@ async function refreshAll() {
   document.getElementById('lan-url').textContent = data.lan_ip
     ? `http://${data.lan_ip}:${data.http_port}`
     : 'No active WiFi/LAN IP detected';
-  document.getElementById('lan-pw-status').textContent = data.lan_has_password
-    ? '🔒 Password protection is ACTIVE'
-    : '🔓 No password set (open to anyone on LAN when enabled)';
+  document.getElementById('lan-pw-status').innerHTML = data.lan_has_password
+    ? '<span class="btn-ico" style="color:var(--green)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Password protection is ACTIVE</span>'
+    : '<span class="btn-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg> No password set (open to anyone on LAN when enabled)</span>';
   const pwInput = document.getElementById('lan-password');
   if (document.activeElement !== pwInput) {
     pwInput.value = data.lan_password || '';
@@ -422,7 +460,7 @@ async function refreshAll() {
   for (const v of data.vhosts) {
     const tr = document.createElement('tr');
     const url = `http://${v.domain}:${data.http_port}`;
-    tr.innerHTML = `<td><a href="${url}" target="_blank">${v.domain}</a></td><td style="font-size:12px;color:var(--muted)">${v.document_root}</td><td>${v.ssl ? '🔒' : '-'}</td>`;
+    tr.innerHTML = `<td><a href="${url}" target="_blank">${v.domain}</a></td><td style="font-size:12px;color:var(--muted)">${v.document_root}</td><td>${v.ssl ? '<svg class="ico" style="color:var(--green)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>' : '-'}</td>`;
     vb.appendChild(tr);
   }
 
@@ -502,10 +540,10 @@ function togglePasswordVisibility() {
   const btn = document.getElementById('lan-pw-eye');
   if (inp.type === 'password') {
     inp.type = 'text';
-    btn.textContent = '🙈 Hide';
+    btn.innerHTML = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg><span>Hide</span>';
   } else {
     inp.type = 'password';
-    btn.textContent = '👁 Show';
+    btn.innerHTML = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg><span>Show</span>';
   }
 }
 
