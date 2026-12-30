@@ -514,17 +514,29 @@ fn ensure_daemon_and_open_ui(root: &std::path::Path, dash_port: u16) {
     launch_popup_ui(&url);
 }
 
+fn spawn_detached(program: &str, args: &[&str]) -> bool {
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        const DETACHED_PROCESS: u32 = 0x00000008;
+        cmd.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
+    }
+    cmd.spawn().is_ok()
+}
+
 fn launch_popup_ui(url: &str) {
     #[cfg(windows)]
     {
         let app_arg = format!("--app={url}");
         let size_arg = "--window-size=940,680";
         for browser in ["msedge", "chrome"] {
-            if std::process::Command::new(browser)
-                .args([app_arg.as_str(), size_arg])
-                .spawn()
-                .is_ok()
-            {
+            if spawn_detached(browser, &[app_arg.as_str(), size_arg]) {
                 return;
             }
         }
@@ -534,47 +546,34 @@ fn launch_popup_ui(url: &str) {
             r"C:\Program Files\Google\Chrome\Application\chrome.exe",
         ] {
             if std::path::Path::new(path).exists()
-                && std::process::Command::new(path)
-                    .args([app_arg.as_str(), size_arg])
-                    .spawn()
-                    .is_ok()
+                && spawn_detached(path, &[app_arg.as_str(), size_arg])
             {
                 return;
             }
         }
-        let _ = std::process::Command::new("cmd")
-            .args(["/C", "start", "", url])
-            .spawn();
+        let _ = spawn_detached("cmd", &["/C", "start", "", url]);
     }
 
     #[cfg(target_os = "macos")]
     {
         let app_arg = format!("--app={url}");
-        if std::process::Command::new("open")
-            .args(["-na", "Google Chrome", "--args", &app_arg])
-            .spawn()
-            .is_err()
-        {
-            let _ = std::process::Command::new("open").arg(url).spawn();
+        if !spawn_detached("open", &["-na", "Google Chrome", "--args", &app_arg]) {
+            let _ = spawn_detached("open", &[url]);
         }
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         if is_android() {
-            let _ = std::process::Command::new("termux-open-url").arg(url).spawn();
+            let _ = spawn_detached("termux-open-url", &[url]);
             return;
         }
         let app_arg = format!("--app={url}");
         for browser in ["google-chrome", "chromium", "chromium-browser", "microsoft-edge"] {
-            if std::process::Command::new(browser)
-                .arg(&app_arg)
-                .spawn()
-                .is_ok()
-            {
+            if spawn_detached(browser, &[app_arg.as_str()]) {
                 return;
             }
         }
-        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+        let _ = spawn_detached("xdg-open", &[url]);
     }
 }
