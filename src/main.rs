@@ -561,7 +561,7 @@ fn ensure_daemon_and_open_ui(root: &std::path::Path, dash_port: u16) {
 
     let url = format!("http://127.0.0.1:{dash_port}");
     println!("  Control Panel UI -> {}", url.cyan());
-    launch_popup_ui(&url);
+    launch_popup_ui(&url, root);
 }
 
 fn spawn_detached(program: &str, args: &[&str]) -> bool {
@@ -580,32 +580,85 @@ fn spawn_detached(program: &str, args: &[&str]) -> bool {
     cmd.spawn().is_ok()
 }
 
-fn launch_popup_ui(url: &str) {
+#[cfg(windows)]
+fn apply_windows_taskbar_icon(ico_path: &std::path::Path) {
+    let ico_s = ico_path.display().to_string().replace('\'', "''");
+    let ps = format!(
+        "Add-Type -AssemblyName System.Drawing; \
+         Add-Type @'\n\
+         using System;\n\
+         using System.Runtime.InteropServices;\n\
+         public class WinIcon {{\n\
+           [DllImport(\"user32.dll\")] public static extern IntPtr SendMessage(IntPtr hWnd, int Msg, IntPtr wParam, IntPtr lParam);\n\
+         }}\n\
+'@; \
+         $ico = New-Object System.Drawing.Icon('{ico_s}'); \
+         for ($i = 0; $i -lt 40; $i++) {{ \
+           $procs = Get-Process | Where-Object {{ $_.MainWindowTitle -like '*Elephost Control Panel*' -and $_.MainWindowHandle -ne 0 }}; \
+           if ($procs) {{ \
+             foreach ($p in $procs) {{ \
+               [WinIcon]::SendMessage($p.MainWindowHandle, 0x0080, [IntPtr]1, $ico.Handle) | Out-Null; \
+               [WinIcon]::SendMessage($p.MainWindowHandle, 0x0080, [IntPtr]0, $ico.Handle) | Out-Null; \
+             }} \
+             break; \
+           }} \
+           Start-Sleep -Milliseconds 150; \
+         }}"
+    );
+    let _ = spawn_detached(
+        "powershell.exe",
+        &["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps],
+    );
+}
+
+fn launch_popup_ui(url: &str, root: &std::path::Path) {
     #[cfg(windows)]
     {
+        let ico_path = root.join("elephost.ico");
+        let _ = std::fs::write(&ico_path, LOGO_ICO_BYTES);
+        let profile_dir = root.join("ui-profile");
+        let _ = std::fs::create_dir_all(&profile_dir);
+
         let app_arg = format!("--app={url}");
         let size_arg = "--window-size=940,680";
+        let data_arg = format!("--user-data-dir={}", profile_dir.display());
+        let args = [
+            app_arg.as_str(),
+            size_arg,
+            data_arg.as_str(),
+            "--no-first-run",
+            "--no-default-browser-check",
+        ];
+
+        let mut launched = false;
         for browser in ["msedge", "chrome"] {
-            if spawn_detached(browser, &[app_arg.as_str(), size_arg]) {
-                return;
+            if spawn_detached(browser, &args) {
+                launched = true;
+                break;
             }
         }
-        for path in [
-            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        ] {
-            if std::path::Path::new(path).exists()
-                && spawn_detached(path, &[app_arg.as_str(), size_arg])
-            {
-                return;
+        if !launched {
+            for path in [
+                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            ] {
+                if std::path::Path::new(path).exists() && spawn_detached(path, &args) {
+                    launched = true;
+                    break;
+                }
             }
         }
-        let _ = spawn_detached("cmd", &["/C", "start", "", url]);
+        if launched {
+            apply_windows_taskbar_icon(&ico_path);
+        } else {
+            let _ = spawn_detached("cmd", &["/C", "start", "", url]);
+        }
     }
 
     #[cfg(target_os = "macos")]
     {
+        let _ = root;
         let app_arg = format!("--app={url}");
         if !spawn_detached("open", &["-na", "Google Chrome", "--args", &app_arg]) {
             let _ = spawn_detached("open", &[url]);
@@ -614,6 +667,7 @@ fn launch_popup_ui(url: &str) {
 
     #[cfg(all(unix, not(target_os = "macos")))]
     {
+        let _ = root;
         if is_android() {
             let _ = spawn_detached("termux-open-url", &[url]);
             return;

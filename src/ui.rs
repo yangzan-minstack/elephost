@@ -4,8 +4,8 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Elephost Control Panel</title>
-<link rel="icon" type="image/jpeg" href="/logo.jpg" />
-<link rel="shortcut icon" type="image/jpeg" href="/logo.jpg" />
+<link rel="icon" type="image/x-icon" href="/favicon.ico" />
+<link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
 <link rel="manifest" href="/manifest.webmanifest" />
 <style>
   :root {

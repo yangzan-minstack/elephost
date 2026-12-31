@@ -43,6 +43,7 @@ pub struct AppState {
 }
 
 const LOGO_BYTES: &[u8] = include_bytes!("../assets/logo.jpg");
+const LOGO_ICO_BYTES: &[u8] = include_bytes!("../assets/logo.ico");
 const KICKED_BG_BYTES: &[u8] = include_bytes!("../assets/kicked-bg.png");
 
 #[derive(Serialize)]
@@ -101,6 +102,9 @@ pub fn build_dashboard_router(state: AppState) -> Router {
         .route("/", get(|| async { Html(DASHBOARD_HTML) }))
         .route("/logo.jpg", get(|| async {
             ([(axum::http::header::CONTENT_TYPE, "image/jpeg")], LOGO_BYTES)
+        }))
+        .route("/favicon.ico", get(|| async {
+            ([(axum::http::header::CONTENT_TYPE, "image/x-icon")], LOGO_ICO_BYTES)
         }))
         .route("/manifest.webmanifest", get(|| async {
             (
