@@ -43,9 +43,12 @@ pub struct AppState {
 }
 
 const LOGO_BYTES: &[u8] = include_bytes!("../assets/logo.jpg");
+const KICKED_BG_BYTES: &[u8] = include_bytes!("../assets/kicked-bg.png");
 
 #[derive(Serialize)]
 struct StatusResponse {
+    version: &'static str,
+    git_sha: &'static str,
     os: &'static str,
     arch: &'static str,
     root_dir: String,
@@ -147,6 +150,8 @@ async fn api_status(
         });
     }
     Json(StatusResponse {
+        version: env!("CARGO_PKG_VERSION"),
+        git_sha: env!("ELEPHOST_GIT_SHA"),
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
         root_dir: cfg.general.root_dir.display().to_string(),
@@ -573,6 +578,24 @@ fn lan_kicked_html() -> &'static str {
     text-align: center;
     padding: 24px;
     overflow: hidden;
+    position: relative;
+  }
+  .bg-img {
+    position: fixed;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: min(520px, 90vw);
+    max-height: 75vh;
+    object-fit: contain;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.58;
+    animation: dropFadeIn 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  .content {
+    position: relative;
+    z-index: 1;
   }
   .glitch {
     position: relative;
@@ -580,6 +603,7 @@ fn lan_kicked_html() -> &'static str {
     font-weight: 900;
     letter-spacing: 8px;
     color: #fff;
+    text-shadow: 0 4px 24px rgba(0, 0, 0, 0.85);
     animation: skew 2.5s infinite linear alternate-reverse;
   }
   .glitch::before, .glitch::after {
@@ -600,8 +624,19 @@ fn lan_kicked_html() -> &'static str {
   .msg {
     margin-top: 14px;
     font-size: 14px;
-    color: #a1a1aa;
+    color: #d4d4d8;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
     letter-spacing: 0.4px;
+  }
+  @keyframes dropFadeIn {
+    0% {
+      opacity: 0;
+      transform: translate(-50%, -48px);
+    }
+    100% {
+      opacity: 0.58;
+      transform: translate(-50%, 0);
+    }
   }
   @keyframes glitch-1 {
     0%   { clip-path: inset(12% 0 72% 0); }
@@ -625,8 +660,11 @@ fn lan_kicked_html() -> &'static str {
 </style>
 </head>
 <body>
-  <div class="glitch" data-text="404">404</div>
-  <div class="msg">You have been disconnected by the Elephost admin.</div>
+  <img class="bg-img" src="/__elephost_kicked.png" alt="" />
+  <div class="content">
+    <div class="glitch" data-text="404">404</div>
+    <div class="msg">You have been disconnected by the Elephost admin.</div>
+  </div>
 </body>
 </html>"#
 }
@@ -636,6 +674,13 @@ async fn lan_auth_middleware(
     req: Request<Body>,
     next: Next,
 ) -> Response<Body> {
+    if req.uri().path() == "/__elephost_kicked.png" {
+        return (
+            [(axum::http::header::CONTENT_TYPE, "image/png")],
+            KICKED_BG_BYTES,
+        )
+            .into_response();
+    }
     let peer_ip = req
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()

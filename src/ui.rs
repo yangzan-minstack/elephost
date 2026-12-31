@@ -139,6 +139,25 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
   .ico { width: 14px; height: 14px; flex-shrink: 0; vertical-align: middle; }
   .btn-ico { display: inline-flex; align-items: center; gap: 6px; }
   .act-group { display: flex; gap: 6px; align-items: center; }
+  .update-toast {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    width: 340px;
+    max-width: calc(100vw - 32px);
+    background: var(--panel);
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    padding: 14px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+    z-index: 999;
+    display: none;
+    animation: toastIn 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  @keyframes toastIn {
+    from { opacity: 0; transform: translateY(-14px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
   .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
   .tab {
     padding: 3px 8px; border-radius: 4px; font-size: 11px; cursor: pointer;
@@ -371,9 +390,27 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     </div>
   </div>
 
+  <div class="update-toast" id="update-toast">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <strong class="btn-ico" style="color:var(--accent);font-size:13px">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Update Available on GitHub
+      </strong>
+      <button onclick="dismissUpdate()" style="padding:2px 7px;font-size:11px">✕</button>
+    </div>
+    <div id="update-desc" style="font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.4"></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <button class="primary" onclick="copyUpdateCmd()">Copy Update Cmd</button>
+      <button onclick="window.open('https://github.com/yangzan-minstack/elephost/releases/latest','_blank')">GitHub Release</button>
+    </div>
+  </div>
+
 <script>
 let currentHttpPort = 80;
 let currentLanEnabled = false;
+let currentOs = 'windows';
+let updateChecked = false;
+let latestRemoteSha = '';
 const logs = [];
 function addLog(tag, msg) {
   const t = new Date().toLocaleTimeString();
@@ -407,6 +444,11 @@ async function refreshAll() {
   const data = await res.json();
   currentHttpPort = data.http_port;
   currentLanEnabled = !!data.lan_enabled;
+  currentOs = data.os || 'windows';
+  if (!updateChecked) {
+    updateChecked = true;
+    checkForUpdates(data.git_sha, currentOs);
+  }
   document.getElementById('platform-badge').textContent = `${data.os} / ${data.arch}`;
   document.getElementById('root-path').textContent = data.root_dir || 'Elephost Workspace';
   document.getElementById('http-info').textContent = `HTTP :${data.http_port}  |  HTTPS :${data.https_port}`;
@@ -685,6 +727,40 @@ async function savePorts() {
   document.getElementById('ports-msg').textContent = data.message;
   addLog('ports', data.message);
   refreshAll();
+}
+
+async function checkForUpdates(localSha, os) {
+  try {
+    const res = await fetch('https://api.github.com/repos/yangzan-minstack/elephost/commits/main', {
+      headers: { 'Accept': 'application/vnd.github+json' }
+    });
+    if (!res.ok) return;
+    const commit = await res.json();
+    const remoteSha = (commit.sha || '').slice(0, 7);
+    if (!remoteSha || !localSha || localSha === 'unknown' || remoteSha === localSha) return;
+    if (localStorage.getItem('elephost_dismissed_sha') === remoteSha) return;
+
+    latestRemoteSha = remoteSha;
+    const msg = (commit.commit && commit.commit.message ? commit.commit.message.split('\n')[0] : 'New update committed');
+    document.getElementById('update-desc').innerHTML =
+      `New commit <code style="color:var(--text)">${remoteSha}</code> (current: <code>${localSha}</code>)<br/>${msg}`;
+    document.getElementById('update-toast').style.display = 'block';
+    addLog('update', `New GitHub commit detected: ${remoteSha} — ${msg}`);
+  } catch (_) {}
+}
+
+function dismissUpdate() {
+  if (latestRemoteSha) localStorage.setItem('elephost_dismissed_sha', latestRemoteSha);
+  document.getElementById('update-toast').style.display = 'none';
+}
+
+function copyUpdateCmd() {
+  const cmd = (currentOs === 'windows')
+    ? 'irm https://raw.githubusercontent.com/yangzan-minstack/elephost/main/install.ps1 | iex'
+    : 'curl -fsSL https://raw.githubusercontent.com/yangzan-minstack/elephost/main/install.sh | sh';
+  navigator.clipboard.writeText(cmd).then(() => {
+    addLog('update', `Copied update command: ${cmd}`);
+  });
 }
 
 addLog('main', 'Elephost Control Panel initialized (Dark Mode).');
