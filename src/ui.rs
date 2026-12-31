@@ -70,9 +70,14 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     gap: 12px;
     padding: 12px;
     min-height: 0;
+    overflow: hidden;
   }
-  @media (max-width: 720px) {
-    .main { grid-template-columns: 1fr; overflow-y: auto; }
+  @media (max-width: 780px) {
+    body { height: auto; min-height: 100vh; overflow-y: auto; }
+    .main { grid-template-columns: 1fr; overflow: visible; }
+    .card { min-height: 380px; }
+    .sidebar { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+    .console { height: 115px; }
   }
   .card {
     background: var(--panel);
@@ -81,6 +86,7 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     display: flex;
     flex-direction: column;
     min-height: 0;
+    overflow: hidden;
   }
   .card-header {
     padding: 8px 12px;
@@ -93,8 +99,11 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    flex-shrink: 0;
   }
-  .table-wrap { overflow-y: auto; flex: 1; }
+  .table-wrap { overflow-y: auto; flex: 1; min-height: 0; }
   table { width: 100%; border-collapse: collapse; }
   th, td {
     text-align: left;
@@ -166,7 +175,8 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
   }
   .tab.active { background: var(--panel-2); border-color: var(--border); color: var(--text); }
   .console {
-    height: 155px;
+    height: 120px;
+    flex-shrink: 0;
     background: #0b0d11;
     border-top: 1px solid var(--border);
     padding: 8px 14px;
@@ -225,6 +235,7 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
           <button class="tab" onclick="switchTab('logs', this)">Logs</button>
           <button class="tab" onclick="switchTab('ports', this)">Ports</button>
           <button class="tab" onclick="switchTab('mail', this)">Mail</button>
+          <button class="tab" onclick="switchTab('chat', this)">Chat</button>
         </div>
         <span id="http-info" style="font-size:11px;color:var(--blue)"></span>
       </div>
@@ -275,10 +286,18 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
           <div id="lan-pw-status" style="font-size:11px;color:var(--muted);margin-top:4px"></div>
         </div>
 
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding:10px;background:var(--bg);border:1px solid var(--border);border-radius:6px">
+          <div>
+            <strong style="font-size:12px">Floating Group Chat Widget</strong>
+            <div style="font-size:11px;color:var(--muted)">Show a draggable circular WhatsApp-style group chat button on hosted pages.</div>
+          </div>
+          <button id="lan-widget-btn" class="start" onclick="toggleFloatingWidget()">Enable Widget</button>
+        </div>
+
         <div style="margin-top:16px;border-top:1px solid var(--border);padding-top:12px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
             <strong style="font-size:12px">Connected LAN Devices</strong>
-            <button class="btn-ico" onclick="refreshLanClients()">
+            <button class="btn-ico" onclick="refreshLanClients(true)">
               <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
               Refresh Devices
             </button>
@@ -323,6 +342,28 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
         </div>
         <div id="mail-list"></div>
       </div>
+
+      <div id="tab-chat" class="table-wrap" style="display:none;flex-direction:column;flex:1;min-height:0;overflow:hidden">
+        <div style="padding:8px 12px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;background:#182229;flex-wrap:wrap;flex-shrink:0">
+          <div>
+            <strong style="font-size:12px;color:var(--text)">Group Chat (Admin &amp; Connected Devices)</strong>
+            <div style="font-size:11px;color:var(--muted)">Ask everyone on WiFi/LAN or click any bubble to tag &amp; reply.</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <input id="admin-chat-name" placeholder="Admin" value="Admin" style="width:96px;padding:4px 8px;font-size:11px" />
+            <button class="stop" onclick="clearLanReports()">Clear</button>
+          </div>
+        </div>
+        <div id="lan-reports-list" style="flex:1;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;background:#0b141a"></div>
+        <div id="admin-reply-bar" style="display:none;padding:6px 12px;background:#182229;border-top:1px solid var(--border);font-size:11px;justify-content:space-between;align-items:center;flex-shrink:0">
+          <div><strong id="admin-reply-who" style="color:var(--accent)"></strong>: <span id="admin-reply-txt" style="color:var(--muted)"></span></div>
+          <button onclick="clearAdminReply()" style="padding:2px 6px;font-size:11px">✕</button>
+        </div>
+        <div style="padding:8px 10px;background:#202c33;border-top:1px solid var(--border);display:flex;gap:8px;align-items:center;flex-shrink:0">
+          <input id="admin-chat-input" placeholder="Message everyone (@name to tag)..." onkeydown="if(event.key==='Enter')sendAdminChat()" style="flex:1;min-width:0;background:#2a3942;border:none;border-radius:18px;padding:8px 12px;color:#e9edef" />
+          <button class="primary" onclick="sendAdminChat()" style="border-radius:18px;padding:7px 14px;flex-shrink:0">Send</button>
+        </div>
+      </div>
     </div>
 
     <div class="sidebar">
@@ -353,6 +394,10 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
       <button class="side-btn" onclick="switchTabByName('mail')">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
         Mail Catcher
+      </button>
+      <button class="side-btn" onclick="switchTabByName('chat')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        Group Chat
       </button>
       <button class="side-btn" onclick="refreshAll()">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
@@ -408,6 +453,7 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
 <script>
 let currentHttpPort = 80;
 let currentLanEnabled = false;
+let currentFloatingWidget = false;
 let currentOs = 'windows';
 let updateChecked = false;
 let latestRemoteSha = '';
@@ -422,16 +468,18 @@ function addLog(tag, msg) {
 }
 
 function switchTab(name, btn) {
-  ['modules','vhosts','lan','logs','ports','mail'].forEach(t => {
-    document.getElementById('tab-' + t).style.display = (t === name) ? '' : 'none';
+  ['modules','vhosts','lan','logs','ports','mail','chat'].forEach(t => {
+    const el = document.getElementById('tab-' + t);
+    if (el) el.style.display = (t === name) ? (t === 'chat' ? 'flex' : '') : 'none';
   });
   document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
   if (btn) btn.classList.add('active');
   if (name === 'logs') loadLogList();
   if (name === 'lan') refreshLanClients();
+  if (name === 'chat') refreshLanReports(true);
 }
 function switchTabByName(name) {
-  const idx = ['modules','vhosts','lan','logs','ports','mail'].indexOf(name);
+  const idx = ['modules','vhosts','lan','logs','ports','mail','chat'].indexOf(name);
   switchTab(name, document.querySelectorAll('.tab')[idx]);
 }
 
@@ -444,6 +492,7 @@ async function refreshAll() {
   const data = await res.json();
   currentHttpPort = data.http_port;
   currentLanEnabled = !!data.lan_enabled;
+  currentFloatingWidget = !!data.lan_floating_widget;
   currentOs = data.os || 'windows';
   if (!updateChecked) {
     updateChecked = true;
@@ -456,6 +505,10 @@ async function refreshAll() {
   const lanBtn = document.getElementById('lan-toggle-btn');
   lanBtn.textContent = currentLanEnabled ? 'Disable LAN' : 'Enable LAN';
   lanBtn.className = currentLanEnabled ? 'stop' : 'start';
+
+  const widBtn = document.getElementById('lan-widget-btn');
+  widBtn.textContent = currentFloatingWidget ? 'Disable Widget' : 'Enable Widget';
+  widBtn.className = currentFloatingWidget ? 'stop' : 'start';
   document.getElementById('lan-url').textContent = data.lan_ip
     ? `http://${data.lan_ip}:${data.http_port}`
     : 'No active WiFi/LAN IP detected';
@@ -468,6 +521,7 @@ async function refreshAll() {
   }
   if (document.getElementById('tab-lan').style.display !== 'none') {
     refreshLanClients();
+    refreshLanReports();
   }
 
   document.getElementById('port-http').value = data.http_port;
@@ -597,7 +651,126 @@ function togglePasswordVisibility() {
 
 const openClientDropdowns = new Set();
 const knownClientIps = new Set();
+const knownReportIds = new Set();
 let lastClientsJson = '';
+let lastReportsJson = '';
+
+async function toggleFloatingWidget() {
+  const res = await fetch('/api/lan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ floating_widget: !currentFloatingWidget })
+  });
+  const data = await res.json();
+  addLog('lan', data.lan_floating_widget ? 'Floating report widget enabled on hosted pages.' : 'Floating report widget disabled.');
+  refreshAll();
+}
+
+let adminReplyTo = null;
+
+function escHtml(s) {
+  return String(s || '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+function fmtChatMsg(s) {
+  return escHtml(s).replace(/(@[\w.-]+)/g, '<span style="color:#53bdeb;font-weight:600">$1</span>');
+}
+function chatCatIcon(c) {
+  if (c === 'Bug Report') return '<svg title="Bug Report" class="ico" style="color:#f97316;margin-left:5px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 2l1.88 1.88M14.12 3.88L16 2M9 7.13v-1a3 3 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6z"/><path d="M12 20v-9M6.53 9C4.6 8.8 3 7.1 3 5M6 13H2M3 21c0-2.1 1.7-3.9 3.8-4M20.97 5c0 2.1-1.6 3.8-3.5 4M22 13h-4M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg>';
+  if (c === 'Suspicious Activity') return '<svg title="Suspicious Activity" class="ico" style="color:#ef4444;margin-left:5px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+  return '<svg title="Chat" class="ico" style="color:#8696a0;margin-left:5px;width:12px;height:12px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+}
+
+function setAdminReply(who, txt) {
+  adminReplyTo = { sender: who, text: txt };
+  document.getElementById('admin-reply-who').textContent = '@' + who;
+  document.getElementById('admin-reply-txt').textContent = txt;
+  document.getElementById('admin-reply-bar').style.display = 'flex';
+  const inp = document.getElementById('admin-chat-input');
+  if (!inp.value.includes('@' + who)) inp.value = '@' + who + ' ' + inp.value;
+  inp.focus();
+}
+
+function clearAdminReply() {
+  adminReplyTo = null;
+  document.getElementById('admin-reply-bar').style.display = 'none';
+}
+
+async function sendAdminChat() {
+  const inp = document.getElementById('admin-chat-input');
+  const message = (inp.value || '').trim();
+  if (!message) return;
+  const sender = (document.getElementById('admin-chat-name').value || '').trim() || 'Admin';
+  inp.value = '';
+  const payload = {
+    sender,
+    category: 'Chat',
+    message,
+    reply_to_sender: adminReplyTo ? adminReplyTo.sender : null,
+    reply_to_text: adminReplyTo ? adminReplyTo.text : null,
+    page: 'Control Panel'
+  };
+  clearAdminReply();
+  await fetch('/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  refreshLanReports(true);
+}
+
+async function refreshLanReports(force = false) {
+  try {
+    const res = await fetch('/api/chat');
+    if (!res.ok) return;
+    const reports = await res.json();
+    for (const r of reports) {
+      if (!knownReportIds.has(r.id)) {
+        knownReportIds.add(r.id);
+        addLog('chat', `${r.sender} (${r.ip}): ${r.message}`);
+      }
+    }
+    const serialized = JSON.stringify(reports);
+    if (!force && serialized === lastReportsJson) return;
+    lastReportsJson = serialized;
+
+    const box = document.getElementById('lan-reports-list');
+    if (!reports.length) {
+      box.innerHTML = '<div style="text-align:center;color:var(--muted);font-size:12px;margin-top:24px">No messages yet. Ask everyone connected on your WiFi/LAN!</div>';
+      return;
+    }
+    box.innerHTML = reports.map(r => {
+      const bg = r.is_admin ? '#005c4b' : '#202c33';
+      const align = r.is_admin ? 'flex-end' : 'flex-start';
+      const nameColor = r.is_admin ? '#f97316' : '#53bdeb';
+      const quote = r.reply_to_sender
+        ? `<div style="background:rgba(0,0,0,0.25);border-left:3px solid #f97316;padding:3px 6px;border-radius:4px;font-size:11px;margin-bottom:4px"><strong style="color:#f97316">@${escHtml(r.reply_to_sender)}</strong> ${escHtml(r.reply_to_text)}</div>`
+        : '';
+      const adminBadge = r.is_admin
+        ? '<span style="background:rgba(249,115,22,0.22);color:#f97316;border:1px solid rgba(249,115,22,0.5);padding:0 5px;border-radius:4px;font-size:9px;margin-left:5px">ADMIN</span>'
+        : '';
+      const catBadge = chatCatIcon(r.category);
+      const safeSender = escHtml(r.sender).replace(/'/g, "\\'");
+      const safeMsg = escHtml(r.message).slice(0, 45).replace(/'/g, "\\'");
+      return `<div style="display:flex;flex-direction:column;align-items:${align}">
+        <div onclick="setAdminReply('${safeSender}','${safeMsg}')" title="Click to reply / tag" style="cursor:pointer;max-width:78%;background:${bg};padding:7px 11px;border-radius:10px;font-size:12px;line-height:1.4">
+          <div style="font-size:11px;font-weight:700;color:${nameColor};margin-bottom:2px;display:flex;align-items:center">${escHtml(r.sender)} <span style="font-weight:400;color:#8696a0;font-size:10px;margin-left:4px">(${escHtml(r.ip)})</span>${adminBadge}${catBadge}</div>
+          ${quote}
+          <div style="color:#e9edef;white-space:pre-wrap">${fmtChatMsg(r.message)}</div>
+          <div style="font-size:10px;color:#8696a0;text-align:right;margin-top:2px">${escHtml(r.sent_at)}</div>
+        </div>
+      </div>`;
+    }).join('');
+    box.scrollTop = box.scrollHeight;
+  } catch (_) {}
+}
+
+async function clearLanReports() {
+  await fetch('/api/chat', { method: 'DELETE' });
+  knownReportIds.clear();
+  lastReportsJson = '';
+  addLog('chat', 'Cleared group chat history.');
+  refreshLanReports(true);
+}
 
 function toggleClientActivity(ip) {
   if (openClientDropdowns.has(ip)) openClientDropdowns.delete(ip);
@@ -807,7 +980,10 @@ async function runSelfUpdate() {
 
 addLog('main', 'Elephost Control Panel initialized (Dark Mode).');
 refreshAll();
-setInterval(() => refreshLanClients(false), 2000);
+setInterval(() => {
+  refreshLanClients(false);
+  refreshLanReports(false);
+}, 2000);
 </script>
 </body>
 </html>

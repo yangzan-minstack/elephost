@@ -34,12 +34,27 @@ pub struct LanClientInfo {
     pub activities: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct LanReport {
+    pub id: String,
+    pub ip: String,
+    pub sender: String,
+    pub is_admin: bool,
+    pub category: String,
+    pub message: String,
+    pub reply_to_sender: Option<String>,
+    pub reply_to_text: Option<String>,
+    pub page: String,
+    pub sent_at: String,
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub config: Arc<RwLock<ElephostConfig>>,
     pub supervisor: Supervisor,
     pub mail_store: MailStore,
     pub lan_clients: Arc<RwLock<BTreeMap<String, LanClientInfo>>>,
+    pub lan_reports: Arc<RwLock<Vec<LanReport>>>,
 }
 
 const LOGO_BYTES: &[u8] = include_bytes!("../assets/logo.jpg");
@@ -61,6 +76,7 @@ struct StatusResponse {
     lan_ip: Option<String>,
     lan_has_password: bool,
     lan_password: Option<String>,
+    lan_floating_widget: bool,
     vhosts: Vec<VhostConfig>,
     services: Vec<ServiceItem>,
 }
@@ -70,6 +86,17 @@ struct LanUpdateReq {
     enabled: Option<bool>,
     password: Option<String>,
     clear_password: Option<bool>,
+    floating_widget: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct LanReportReq {
+    sender: Option<String>,
+    category: Option<String>,
+    message: String,
+    reply_to_sender: Option<String>,
+    reply_to_text: Option<String>,
+    page: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -121,6 +148,11 @@ pub fn build_dashboard_router(state: AppState) -> Router {
         .route("/api/lan/clients", get(api_list_lan_clients))
         .route("/api/lan/clients/:ip/kick", post(api_kick_lan_client))
         .route("/api/lan/clients/:ip/unkick", post(api_unkick_lan_client))
+        .route("/api/lan/reports", get(api_list_lan_reports))
+        .route("/api/lan/reports", delete(api_clear_lan_reports))
+        .route("/api/chat", get(api_list_lan_reports))
+        .route("/api/chat", post(api_admin_send_chat))
+        .route("/api/chat", delete(api_clear_lan_reports))
         .route("/api/ports", post(api_update_ports))
         .route("/api/logs", get(api_list_logs))
         .route("/api/logs/:name", get(api_read_log))
@@ -173,6 +205,7 @@ async fn api_status(
             .map(|p| !p.is_empty())
             .unwrap_or(false),
         lan_password: if is_local { cfg.lan.password.clone() } else { None },
+        lan_floating_widget: cfg.lan.floating_widget,
         vhosts: cfg.vhosts.clone(),
         services,
     })
@@ -186,6 +219,9 @@ async fn api_update_lan(
     if let Some(enabled) = req.enabled {
         cfg.lan.enabled = enabled;
     }
+    if let Some(fw) = req.floating_widget {
+        cfg.lan.floating_widget = fw;
+    }
     if req.clear_password.unwrap_or(false) {
         cfg.lan.password = None;
     } else if let Some(pw) = req.password {
@@ -198,9 +234,56 @@ async fn api_update_lan(
     Json(serde_json::json!({
         "ok": true,
         "lan_enabled": cfg.lan.enabled,
+        "lan_floating_widget": cfg.lan.floating_widget,
         "lan_ip": detect_lan_ip(),
         "lan_has_password": cfg.lan.password.as_deref().map(|p| !p.is_empty()).unwrap_or(false)
     }))
+}
+
+async fn api_list_lan_reports(State(state): State<AppState>) -> impl IntoResponse {
+    Json(state.lan_reports.read().await.clone())
+}
+
+async fn api_admin_send_chat(
+    State(state): State<AppState>,
+    Json(payload): Json<LanReportReq>,
+) -> impl IntoResponse {
+    let msg = payload.message.trim().to_string();
+    if msg.is_empty() {
+        return Json(serde_json::json!({ "ok": false, "error": "Empty message" }));
+    }
+    let sender = payload
+        .sender
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Admin")
+        .to_string();
+    let now = chrono::Local::now().format("%H:%M").to_string();
+    let item = LanReport {
+        id: format!("{}", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)),
+        ip: "127.0.0.1".to_string(),
+        sender,
+        is_admin: true,
+        category: payload.category.unwrap_or_else(|| "Chat".to_string()),
+        message: msg,
+        reply_to_sender: payload.reply_to_sender,
+        reply_to_text: payload.reply_to_text,
+        page: "Control Panel".to_string(),
+        sent_at: now,
+    };
+    let mut guard = state.lan_reports.write().await;
+    guard.push(item);
+    if guard.len() > 200 {
+        let excess = guard.len() - 200;
+        guard.drain(0..excess);
+    }
+    Json(serde_json::json!({ "ok": true }))
+}
+
+async fn api_clear_lan_reports(State(state): State<AppState>) -> impl IntoResponse {
+    state.lan_reports.write().await.clear();
+    Json(serde_json::json!({ "ok": true }))
 }
 
 async fn api_list_lan_clients(State(state): State<AppState>) -> impl IntoResponse {
@@ -854,10 +937,267 @@ async fn lan_auth_middleware(
     (StatusCode::UNAUTHORIZED, Html(lan_login_html(None))).into_response()
 }
 
+const FLOATING_WIDGET_HTML: &str = r##"
+<style>
+  #__ep_w_box { color-scheme: dark; }
+  #__ep_w_msgs::-webkit-scrollbar { width: 6px; height: 6px; }
+  #__ep_w_msgs::-webkit-scrollbar-track { background: #0b141a; }
+  #__ep_w_msgs::-webkit-scrollbar-thumb { background: #2a3942; border-radius: 999px; }
+  #__ep_w_msgs::-webkit-scrollbar-thumb:hover { background: #f97316; }
+  #__ep_w_msgs::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+</style>
+<div id="__ep_w_root" style="position:fixed;right:20px;bottom:20px;z-index:2147483647;font-family:system-ui,-apple-system,Segoe UI,sans-serif">
+  <div id="__ep_w_box" style="display:none;position:fixed;right:16px;bottom:84px;width:min(340px,calc(100vw - 32px));height:min(440px,70vh);background:#0b141a;color:#e9edef;border:1px solid #222e35;border-radius:14px;overflow:hidden;box-shadow:0 14px 36px rgba(0,0,0,0.7);flex-direction:column">
+    <div style="background:#202c33;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #2a3942">
+      <div style="display:flex;align-items:center;gap:8px">
+        <div style="width:28px;height:28px;border-radius:50%;background:#f97316;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;color:#fff">E</div>
+        <div>
+          <div style="font-size:13px;font-weight:700;line-height:1.2">Elephost Group Chat</div>
+          <div style="font-size:10px;color:#8696a0">Admin &amp; LAN Devices</div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px">
+        <input id="__ep_w_name" placeholder="Your name" style="width:88px;background:#111b21;color:#e9edef;border:1px solid #2a3942;border-radius:6px;padding:3px 6px;font-size:11px" onchange="localStorage.setItem('__ep_chat_name',this.value)" />
+        <button type="button" onclick="window.__epToggleChat(false)" style="background:transparent;border:none;color:#8696a0;cursor:pointer;font-size:15px;padding:2px 4px">✕</button>
+      </div>
+    </div>
+    <div id="__ep_w_msgs" style="flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:6px;background:#0b141a"></div>
+    <div id="__ep_w_reply_bar" style="display:none;background:#182229;padding:6px 10px;border-top:1px solid #2a3942;font-size:11px;justify-content:space-between;align-items:center;gap:6px">
+      <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong id="__ep_w_reply_who" style="color:#f97316"></strong>: <span id="__ep_w_reply_txt" style="color:#8696a0"></span></div>
+      <button type="button" onclick="window.__epClearReply()" style="background:transparent;border:none;color:#8696a0;cursor:pointer;font-size:12px">✕</button>
+    </div>
+    <div style="background:#202c33;padding:8px;display:flex;gap:6px;align-items:center;border-top:1px solid #2a3942">
+      <select id="__ep_w_cat" style="background:#111b21;color:#e9edef;border:1px solid #2a3942;border-radius:6px;padding:6px 4px;font-size:11px">
+        <option value="Chat">Chat</option>
+        <option value="Bug Report">Bug</option>
+        <option value="Suspicious Activity">Alert</option>
+      </select>
+      <input id="__ep_w_msg" placeholder="Type a message (@name)..." onkeydown="if(event.key==='Enter')window.__epSendChat()" style="flex:1;min-width:0;background:#2a3942;color:#e9edef;border:none;border-radius:18px;padding:7px 12px;font-size:12px;outline:none" />
+      <button type="button" onclick="window.__epSendChat()" style="background:#00a884;color:#111b21;border:none;border-radius:50%;width:32px;height:32px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+      </button>
+    </div>
+  </div>
+  <button id="__ep_w_btn" type="button" title="Elephost Group Chat (Drag to move)" style="width:52px;height:52px;border-radius:50%;background:#191c24;color:#e9edef;border:2px solid #f97316;cursor:grab;box-shadow:0 6px 20px rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;user-select:none;touch-action:none">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#f97316" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+  </button>
+</div>
+<script>
+(function(){
+  var btn = document.getElementById('__ep_w_btn');
+  var box = document.getElementById('__ep_w_box');
+  var nameInp = document.getElementById('__ep_w_name');
+  nameInp.value = localStorage.getItem('__ep_chat_name') || '';
+  var replyTo = null, lastJson = '', timer = null;
+
+  function esc(s){ return String(s||'').replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  function fmtMsg(s){ return esc(s).replace(/(@[\w.-]+)/g,'<span style="color:#53bdeb;font-weight:600">$1</span>'); }
+  function catIcon(c) {
+    if (c === 'Bug Report') return '<svg title="Bug Report" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#f97316" stroke-width="2" style="vertical-align:middle;margin-left:5px"><path d="M8 2l1.88 1.88M14.12 3.88L16 2M9 7.13v-1a3 3 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6z"/><path d="M12 20v-9M6.53 9C4.6 8.8 3 7.1 3 5M6 13H2M3 21c0-2.1 1.7-3.9 3.8-4M20.97 5c0 2.1-1.6 3.8-3.5 4M22 13h-4M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg>';
+    if (c === 'Suspicious Activity') return '<svg title="Suspicious Activity" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" style="vertical-align:middle;margin-left:5px"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+    return '<svg title="Chat" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#8696a0" stroke-width="2" style="vertical-align:middle;margin-left:5px"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+  }
+
+  window.__epToggleChat = function(force) {
+    var open = (typeof force === 'boolean') ? force : (box.style.display === 'none');
+    box.style.display = open ? 'flex' : 'none';
+    if (open) { window.__epLoadChat(); if (!timer) timer = setInterval(window.__epLoadChat, 2000); }
+    else if (timer) { clearInterval(timer); timer = null; }
+  };
+  window.__epReply = function(who, txt) {
+    replyTo = { sender: who, text: txt };
+    document.getElementById('__ep_w_reply_who').textContent = '@' + who;
+    document.getElementById('__ep_w_reply_txt').textContent = txt;
+    document.getElementById('__ep_w_reply_bar').style.display = 'flex';
+    var inp = document.getElementById('__ep_w_msg');
+    if (inp.value.indexOf('@'+who) === -1) inp.value = '@' + who + ' ' + inp.value;
+    inp.focus();
+  };
+  window.__epClearReply = function() {
+    replyTo = null;
+    document.getElementById('__ep_w_reply_bar').style.display = 'none';
+  };
+  window.__epLoadChat = async function() {
+    try {
+      var r = await fetch('/__elephost_chat');
+      if (!r.ok) return;
+      var list = await r.json();
+      var j = JSON.stringify(list);
+      if (j === lastJson) return;
+      lastJson = j;
+      var myName = (nameInp.value || '').trim();
+      var el = document.getElementById('__ep_w_msgs');
+      if (!list.length) { el.innerHTML = '<div style="text-align:center;color:#8696a0;font-size:11px;margin-top:20px">No messages yet. Say hi!</div>'; return; }
+      el.innerHTML = list.map(function(m) {
+        var mine = (!m.is_admin && myName && m.sender === myName);
+        var bg = mine ? '#005c4b' : '#202c33';
+        var align = mine ? 'flex-end' : 'flex-start';
+        var nameColor = m.is_admin ? '#f97316' : '#53bdeb';
+        var quote = m.reply_to_sender ? '<div style="background:rgba(0,0,0,0.25);border-left:3px solid #f97316;padding:3px 6px;border-radius:4px;font-size:10px;margin-bottom:4px"><strong style="color:#f97316">@'+esc(m.reply_to_sender)+'</strong> '+esc(m.reply_to_text)+'</div>' : '';
+        var adminBadge = m.is_admin ? '<span style="background:rgba(249,115,22,0.22);color:#f97316;border:1px solid rgba(249,115,22,0.5);padding:0 4px;border-radius:4px;font-size:9px;margin-left:5px">ADMIN</span>' : '';
+        var tagBadge = catIcon(m.category);
+        return '<div style="display:flex;flex-direction:column;align-items:'+align+'">'
+          + '<div onclick="window.__epReply(\''+esc(m.sender).replace(/'/g,"\\'")+'\',\''+esc(m.message).slice(0,40).replace(/'/g,"\\'")+'\')" title="Click to reply/tag" style="cursor:pointer;max-width:85%;background:'+bg+';padding:6px 10px;border-radius:10px;font-size:12px;line-height:1.35">'
+          + '<div style="font-size:10px;font-weight:700;color:'+nameColor+';margin-bottom:2px;display:flex;align-items:center">'+esc(m.sender)+adminBadge+tagBadge+'</div>'
+          + quote + '<div>'+fmtMsg(m.message)+'</div>'
+          + '<div style="font-size:9px;color:#8696a0;text-align:right;margin-top:2px">'+esc(m.sent_at)+'</div>'
+          + '</div></div>';
+      }).join('');
+      el.scrollTop = el.scrollHeight;
+    } catch (_) {}
+  };
+  window.__epSendChat = async function() {
+    var inp = document.getElementById('__ep_w_msg');
+    var msg = (inp.value || '').trim();
+    if (!msg) return;
+    var sender = (nameInp.value || '').trim();
+    if (sender.toLowerCase() === 'admin' && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') {
+      alert('Name "Admin" is reserved for the server admin only.');
+      nameInp.value = '';
+      localStorage.removeItem('__ep_chat_name');
+      nameInp.focus();
+      return;
+    }
+    localStorage.setItem('__ep_chat_name', sender);
+    inp.value = '';
+    var payload = {
+      sender: sender || null,
+      category: document.getElementById('__ep_w_cat').value,
+      message: msg,
+      reply_to_sender: replyTo ? replyTo.sender : null,
+      reply_to_text: replyTo ? replyTo.text : null,
+      page: location.pathname
+    };
+    window.__epClearReply();
+    await fetch('/__elephost_chat', {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)
+    });
+    window.__epLoadChat();
+  };
+
+  var dragging = false, moved = false, sx = 0, sy = 0, bx = 0, by = 0, activePtr = null;
+  btn.addEventListener('pointerdown', function(e) {
+    dragging = true; moved = false; activePtr = e.pointerId;
+    sx = e.clientX; sy = e.clientY;
+    var r = btn.getBoundingClientRect();
+    bx = r.left; by = r.top;
+    btn.style.position = 'fixed'; btn.style.right = 'auto'; btn.style.bottom = 'auto';
+    btn.style.left = bx + 'px'; btn.style.top = by + 'px';
+    try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  btn.addEventListener('pointermove', function(e) {
+    if (!dragging || e.pointerId !== activePtr) return;
+    if (Math.abs(e.clientX - sx) > 12 || Math.abs(e.clientY - sy) > 12) moved = true;
+    if (!moved) return;
+    var nx = Math.max(8, Math.min(window.innerWidth - 60, bx + (e.clientX - sx)));
+    var ny = Math.max(8, Math.min(window.innerHeight - 60, by + (e.clientY - sy)));
+    btn.style.left = nx + 'px'; btn.style.top = ny + 'px';
+  });
+  function endDrag(e) {
+    if (!dragging || e.pointerId !== activePtr) return;
+    dragging = false;
+    try { btn.releasePointerCapture(e.pointerId); } catch (_) {}
+    activePtr = null;
+    if (!moved) window.__epToggleChat();
+  }
+  btn.addEventListener('pointerup', endDrag);
+  btn.addEventListener('pointercancel', function() { dragging = false; activePtr = null; });
+})();
+</script>
+"##;
+
+fn inject_floating_widget(bytes: Vec<u8>) -> Vec<u8> {
+    let html = String::from_utf8_lossy(&bytes);
+    if let Some(idx) = html.rfind("</body>") {
+        let mut out = String::with_capacity(html.len() + FLOATING_WIDGET_HTML.len());
+        out.push_str(&html[..idx]);
+        out.push_str(FLOATING_WIDGET_HTML);
+        out.push_str(&html[idx..]);
+        out.into_bytes()
+    } else {
+        let mut out = html.into_owned();
+        out.push_str(FLOATING_WIDGET_HTML);
+        out.into_bytes()
+    }
+}
+
 async fn handle_vhost_request(
     State(state): State<AppState>,
     req: Request<Body>,
 ) -> Response<Body> {
+    if req.uri().path() == "/__elephost_chat" && req.method() == Method::GET {
+        return Json(state.lan_reports.read().await.clone()).into_response();
+    }
+    if (req.uri().path() == "/__elephost_chat" || req.uri().path() == "/__elephost_report")
+        && req.method() == Method::POST
+    {
+        let peer_addr_ip = req
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|ci| ci.0.ip());
+        let is_loopback = peer_addr_ip.map(|ip| ip.is_loopback()).unwrap_or(true);
+        let peer_ip = peer_addr_ip
+            .map(|ip| ip.to_string())
+            .unwrap_or_else(|| "127.0.0.1".to_string());
+        let Ok(bytes) = axum::body::to_bytes(req.into_body(), 16384).await else {
+            return (StatusCode::BAD_REQUEST, "Invalid body").into_response();
+        };
+        let Ok(payload) = serde_json::from_slice::<LanReportReq>(&bytes) else {
+            return (StatusCode::BAD_REQUEST, "Invalid JSON").into_response();
+        };
+        let msg = payload.message.trim().to_string();
+        if msg.is_empty() {
+            return (StatusCode::BAD_REQUEST, "Empty message").into_response();
+        }
+        let requested_sender = payload
+            .sender
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+        if !is_loopback {
+            if let Some(ref s) = requested_sender {
+                if s.eq_ignore_ascii_case("admin") {
+                    return (
+                        StatusCode::FORBIDDEN,
+                        Json(serde_json::json!({ "ok": false, "error": "Name 'Admin' is reserved for the server admin." })),
+                    )
+                        .into_response();
+                }
+            }
+        }
+        let sender = requested_sender.unwrap_or_else(|| peer_ip.clone());
+        let now = chrono::Local::now().format("%H:%M").to_string();
+        let cat = payload.category.unwrap_or_else(|| "Chat".to_string());
+        let report = LanReport {
+            id: format!("{}", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)),
+            ip: peer_ip.clone(),
+            sender: sender.clone(),
+            is_admin: false,
+            category: cat.clone(),
+            message: msg.clone(),
+            reply_to_sender: payload.reply_to_sender,
+            reply_to_text: payload.reply_to_text,
+            page: payload.page.unwrap_or_else(|| "/".to_string()),
+            sent_at: now.clone(),
+        };
+        {
+            let mut guard = state.lan_reports.write().await;
+            guard.push(report);
+            if guard.len() > 200 {
+                let excess = guard.len() - 200;
+                guard.drain(0..excess);
+            }
+        }
+        {
+            let mut clients = state.lan_clients.write().await;
+            if let Some(c) = clients.get_mut(&peer_ip) {
+                c.activities.push(format!("[{now}] CHAT ({sender}): {msg}"));
+            }
+        }
+        return Json(serde_json::json!({ "ok": true })).into_response();
+    }
+
     let host = req
         .headers()
         .get("host")
@@ -909,11 +1249,13 @@ async fn handle_vhost_request(
         }
     }
 
+    let inject_widget = cfg.lan.enabled && cfg.lan.floating_widget;
+
     if target.extension().and_then(|e| e.to_str()) == Some("php") {
-        return execute_php(&cfg, &target, req.method(), req_path).await;
+        return execute_php(&cfg, &target, req.method(), req_path, inject_widget).await;
     }
 
-    serve_static_file(&target).await
+    serve_static_file(&target, inject_widget).await
 }
 
 fn sanitize_rel_path(raw: &str) -> PathBuf {
@@ -932,6 +1274,7 @@ async fn execute_php(
     script: &Path,
     method: &Method,
     uri_path: &str,
+    inject_widget: bool,
 ) -> Response<Body> {
     let discovered = discover_all(&cfg.general.bin_dir);
     let Some(php) = resolve_preferred(&discovered, &cfg.versions, "php") else {
@@ -959,10 +1302,15 @@ async fn execute_php(
     match output {
         Ok(out) => {
             if out.status.success() {
+                let body_bytes = if inject_widget {
+                    inject_floating_widget(out.stdout)
+                } else {
+                    out.stdout
+                };
                 Response::builder()
                     .status(StatusCode::OK)
                     .header("content-type", "text/html; charset=utf-8")
-                    .body(Body::from(out.stdout))
+                    .body(Body::from(body_bytes))
                     .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
             } else {
                 let err = String::from_utf8_lossy(&out.stderr).to_string();
@@ -973,10 +1321,13 @@ async fn execute_php(
     }
 }
 
-async fn serve_static_file(path: &Path) -> Response<Body> {
+async fn serve_static_file(path: &Path, inject_widget: bool) -> Response<Body> {
     match tokio::fs::read(path).await {
-        Ok(bytes) => {
+        Ok(mut bytes) => {
             let mime = guess_mime(path);
+            if inject_widget && mime.starts_with("text/html") {
+                bytes = inject_floating_widget(bytes);
+            }
             let mut headers = HeaderMap::new();
             if let Ok(val) = HeaderValue::from_str(mime) {
                 headers.insert("content-type", val);
