@@ -18,6 +18,8 @@ pub struct ElephostConfig {
 pub struct LanConfig {
     pub enabled: bool,
     pub password: Option<String>,
+    #[serde(default)]
+    pub floating_widget: bool,
 }
 
 impl Default for LanConfig {
@@ -25,6 +27,7 @@ impl Default for LanConfig {
         Self {
             enabled: false,
             password: None,
+            floating_widget: false,
         }
     }
 }

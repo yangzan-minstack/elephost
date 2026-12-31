@@ -220,6 +220,7 @@ async fn main() -> Result<()> {
                 supervisor: supervisor.clone(),
                 mail_store: mail_store.clone(),
                 lan_clients: Arc::new(RwLock::new(std::collections::BTreeMap::new())),
+                lan_reports: Arc::new(RwLock::new(Vec::new())),
             };
 
             println!("{}", "🐘 Elephost Local Dev Server".bold().cyan());
@@ -588,17 +589,45 @@ fn apply_windows_taskbar_icon(ico_path: &std::path::Path) {
          Add-Type @'\n\
          using System;\n\
          using System.Runtime.InteropServices;\n\
-         public class WinIcon {{\n\
+         public class WinTaskbar {{\n\
            [DllImport(\"user32.dll\")] public static extern IntPtr SendMessage(IntPtr hWnd, int Msg, IntPtr wParam, IntPtr lParam);\n\
+           [DllImport(\"shell32.dll\")] static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid iid, [Out, MarshalAs(UnmanagedType.Interface)] out IPropertyStore propStore);\n\
+           [StructLayout(LayoutKind.Sequential, Pack = 4)] struct PROPERTYKEY {{ public Guid fmtid; public uint pid; }}\n\
+           [StructLayout(LayoutKind.Explicit)] struct PROPVARIANT {{ [FieldOffset(0)] public ushort vt; [FieldOffset(8)] public IntPtr pwszVal; }}\n\
+           [ComImport, Guid(\"886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]\n\
+           interface IPropertyStore {{\n\
+             int GetCount(out uint cProps);\n\
+             int GetAt(uint iProp, out PROPERTYKEY pkey);\n\
+             int GetValue(ref PROPERTYKEY key, out PROPVARIANT pv);\n\
+             int SetValue(ref PROPERTYKEY key, ref PROPVARIANT pv);\n\
+             int Commit();\n\
+           }}\n\
+           static void SetProp(IPropertyStore store, uint pid, string val) {{\n\
+             var pk = new PROPERTYKEY {{ fmtid = new Guid(\"9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3\"), pid = pid }};\n\
+             var pv = new PROPVARIANT {{ vt = 31, pwszVal = Marshal.StringToCoTaskMemUni(val) }};\n\
+             store.SetValue(ref pk, ref pv);\n\
+             Marshal.FreeCoTaskMem(pv.pwszVal);\n\
+           }}\n\
+           public static void Apply(IntPtr hwnd, string icoPath, IntPtr icoHandle) {{\n\
+             SendMessage(hwnd, 0x0080, (IntPtr)1, icoHandle);\n\
+             SendMessage(hwnd, 0x0080, (IntPtr)0, icoHandle);\n\
+             Guid iid = new Guid(\"886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99\");\n\
+             IPropertyStore store;\n\
+             if (SHGetPropertyStoreForWindow(hwnd, ref iid, out store) == 0 && store != null) {{\n\
+               SetProp(store, 5, \"Elephost.ControlPanel\");\n\
+               SetProp(store, 3, icoPath + \",0\");\n\
+               SetProp(store, 4, \"Elephost Control Panel\");\n\
+               store.Commit();\n\
+             }}\n\
+           }}\n\
          }}\n\
 '@; \
          $ico = New-Object System.Drawing.Icon('{ico_s}'); \
-         for ($i = 0; $i -lt 40; $i++) {{ \
+         for ($i = 0; $i -lt 50; $i++) {{ \
            $procs = Get-Process | Where-Object {{ $_.MainWindowTitle -like '*Elephost Control Panel*' -and $_.MainWindowHandle -ne 0 }}; \
            if ($procs) {{ \
              foreach ($p in $procs) {{ \
-               [WinIcon]::SendMessage($p.MainWindowHandle, 0x0080, [IntPtr]1, $ico.Handle) | Out-Null; \
-               [WinIcon]::SendMessage($p.MainWindowHandle, 0x0080, [IntPtr]0, $ico.Handle) | Out-Null; \
+               [WinTaskbar]::Apply($p.MainWindowHandle, '{ico_s}', $ico.Handle); \
              }} \
              break; \
            }} \
