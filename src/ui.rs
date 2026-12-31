@@ -596,6 +596,8 @@ function togglePasswordVisibility() {
 }
 
 const openClientDropdowns = new Set();
+const knownClientIps = new Set();
+let lastClientsJson = '';
 
 function toggleClientActivity(ip) {
   if (openClientDropdowns.has(ip)) openClientDropdowns.delete(ip);
@@ -604,38 +606,51 @@ function toggleClientActivity(ip) {
   if (el) el.style.display = openClientDropdowns.has(ip) ? 'block' : 'none';
 }
 
-async function refreshLanClients() {
-  const res = await fetch('/api/lan/clients');
-  const clients = await res.json();
-  const box = document.getElementById('lan-clients-list');
-  if (!clients.length) {
-    box.innerHTML = '<span style="color:var(--muted)">No LAN devices have connected yet.</span>';
-    return;
-  }
-  box.innerHTML = clients.map(c => {
-    const safeId = c.ip.replace(/[^a-zA-Z0-9]/g, '_');
-    const isOpen = openClientDropdowns.has(c.ip);
-    const badge = c.kicked
-      ? '<span class="pill down">KICKED</span>'
-      : '<span class="pill up">ACTIVE</span>';
-    const kickBtn = c.kicked
-      ? `<button class="start" onclick="unkickClient('${c.ip}')">Allow</button>`
-      : `<button class="stop" onclick="kickClient('${c.ip}')">Kick</button>`;
-    const acts = (c.activities || []).slice().reverse().join('\n') || '(no activity)';
-    return `<div style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;margin-bottom:8px;background:var(--bg)">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-        <div>
-          <strong style="color:var(--text)">${c.ip}</strong> ${badge}
-          <div style="font-size:11px;color:var(--muted);margin-top:2px">Last seen: ${c.last_seen} · ${c.user_agent.slice(0, 55)}</div>
+async function refreshLanClients(force = false) {
+  try {
+    const res = await fetch('/api/lan/clients');
+    if (!res.ok) return;
+    const clients = await res.json();
+    for (const c of clients) {
+      if (!knownClientIps.has(c.ip)) {
+        knownClientIps.add(c.ip);
+        addLog('lan', `Device connected: ${c.ip}`);
+      }
+    }
+    const serialized = JSON.stringify(clients);
+    if (!force && serialized === lastClientsJson) return;
+    lastClientsJson = serialized;
+
+    const box = document.getElementById('lan-clients-list');
+    if (!clients.length) {
+      box.innerHTML = '<span style="color:var(--muted)">No LAN devices have connected yet.</span>';
+      return;
+    }
+    box.innerHTML = clients.map(c => {
+      const safeId = c.ip.replace(/[^a-zA-Z0-9]/g, '_');
+      const isOpen = openClientDropdowns.has(c.ip);
+      const badge = c.kicked
+        ? '<span class="pill down">KICKED</span>'
+        : '<span class="pill up">ACTIVE</span>';
+      const kickBtn = c.kicked
+        ? `<button class="start" onclick="unkickClient('${c.ip}')">Allow</button>`
+        : `<button class="stop" onclick="kickClient('${c.ip}')">Kick</button>`;
+      const acts = (c.activities || []).slice().reverse().join('\n') || '(no activity)';
+      return `<div style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;margin-bottom:8px;background:var(--bg)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <div>
+            <strong style="color:var(--text)">${c.ip}</strong> ${badge}
+            <div style="font-size:11px;color:var(--muted);margin-top:2px">Last seen: ${c.last_seen} · ${c.user_agent.slice(0, 55)}</div>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button onclick="toggleClientActivity('${c.ip}')">▾ Activity (${c.activities.length})</button>
+            ${kickBtn}
+          </div>
         </div>
-        <div style="display:flex;gap:6px">
-          <button onclick="toggleClientActivity('${c.ip}')">▾ Activity (${c.activities.length})</button>
-          ${kickBtn}
-        </div>
-      </div>
-      <pre id="act-${safeId}" style="display:${isOpen ? 'block' : 'none'};margin-top:8px;background:#090b0f;border:1px solid var(--border);border-radius:5px;padding:8px;font-family:Consolas,monospace;font-size:11px;max-height:140px;overflow:auto;color:#cbd5e1">${acts}</pre>
-    </div>`;
-  }).join('');
+        <pre id="act-${safeId}" style="display:${isOpen ? 'block' : 'none'};margin-top:8px;background:#090b0f;border:1px solid var(--border);border-radius:5px;padding:8px;font-family:Consolas,monospace;font-size:11px;max-height:140px;overflow:auto;color:#cbd5e1">${acts}</pre>
+      </div>`;
+    }).join('');
+  } catch (_) {}
 }
 
 async function kickClient(ip) {
@@ -792,6 +807,7 @@ async function runSelfUpdate() {
 
 addLog('main', 'Elephost Control Panel initialized (Dark Mode).');
 refreshAll();
+setInterval(() => refreshLanClients(false), 2000);
 </script>
 </body>
 </html>
