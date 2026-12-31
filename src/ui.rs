@@ -400,7 +400,7 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     </div>
     <div id="update-desc" style="font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.4"></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
-      <button class="primary" onclick="copyUpdateCmd()">Copy Update Cmd</button>
+      <button id="update-now-btn" class="primary" onclick="runSelfUpdate()">Update Now</button>
       <button onclick="window.open('https://github.com/yangzan-minstack/elephost/releases/latest','_blank')">GitHub Release</button>
     </div>
   </div>
@@ -754,13 +754,40 @@ function dismissUpdate() {
   document.getElementById('update-toast').style.display = 'none';
 }
 
-function copyUpdateCmd() {
-  const cmd = (currentOs === 'windows')
-    ? 'irm https://raw.githubusercontent.com/yangzan-minstack/elephost/main/install.ps1 | iex'
-    : 'curl -fsSL https://raw.githubusercontent.com/yangzan-minstack/elephost/main/install.sh | sh';
-  navigator.clipboard.writeText(cmd).then(() => {
-    addLog('update', `Copied update command: ${cmd}`);
-  });
+async function runSelfUpdate() {
+  const btn = document.getElementById('update-now-btn');
+  const desc = document.getElementById('update-desc');
+  btn.disabled = true;
+  btn.textContent = 'Updating...';
+  desc.textContent = 'Downloading latest version from GitHub & restarting Elephost...';
+  addLog('update', 'Starting 1-click self-update from GitHub...');
+  try {
+    const res = await fetch('/api/update', { method: 'POST' });
+    const data = await res.json();
+    if (!data.ok) {
+      btn.disabled = false;
+      btn.textContent = 'Update Now';
+      desc.textContent = data.message || 'Update failed.';
+      addLog('update', `Error: ${data.message}`);
+      return;
+    }
+    if (latestRemoteSha) localStorage.setItem('elephost_dismissed_sha', latestRemoteSha);
+    setTimeout(() => {
+      const poll = setInterval(async () => {
+        try {
+          const r = await fetch('/api/status');
+          if (r.ok) {
+            clearInterval(poll);
+            window.location.reload();
+          }
+        } catch (_) {}
+      }, 1000);
+    }, 2500);
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = 'Update Now';
+    addLog('update', `Update request failed: ${e}`);
+  }
 }
 
 addLog('main', 'Elephost Control Panel initialized (Dark Mode).');

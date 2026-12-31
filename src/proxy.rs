@@ -126,6 +126,7 @@ pub fn build_dashboard_router(state: AppState) -> Router {
         .route("/api/logs/:name", get(api_read_log))
         .route("/api/logs/:name", delete(api_clear_log))
         .route("/api/vhosts/sync", post(api_sync_vhosts))
+        .route("/api/update", post(api_self_update))
         .route("/api/shutdown", post(api_shutdown))
         .layer(middleware::from_fn_with_state(state.clone(), lan_auth_middleware))
         .layer(CorsLayer::permissive())
@@ -248,6 +249,71 @@ async fn api_shutdown(State(state): State<AppState>) -> impl IntoResponse {
         std::process::exit(0);
     });
     Json(serde_json::json!({ "ok": true, "message": "Elephost shutting down..." }))
+}
+
+async fn api_self_update(State(state): State<AppState>) -> impl IntoResponse {
+    let Ok(exe) = std::env::current_exe() else {
+        return Json(serde_json::json!({ "ok": false, "message": "Cannot resolve current executable path." }));
+    };
+    let root = state.config.read().await.general.root_dir.clone();
+    let pid = std::process::id();
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        const DETACHED_PROCESS: u32 = 0x00000008;
+
+        let exe_s = exe.display().to_string().replace('\'', "''");
+        let root_s = root.display().to_string().replace('\'', "''");
+        let url = "https://github.com/yangzan-minstack/elephost/releases/latest/download/elephost-windows-x86_64.exe";
+        let ps = format!(
+            "Start-Sleep -Milliseconds 500; \
+             $tmp = '{exe_s}.tmp'; \
+             $old = '{exe_s}.old'; \
+             & curl.exe -fsSL '{url}' -o $tmp; \
+             if ($LASTEXITCODE -eq 0 -and (Test-Path $tmp) -and (Get-Item $tmp).Length -gt 0) {{ \
+               Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue; \
+               Start-Sleep -Milliseconds 400; \
+               Move-Item -Path '{exe_s}' -Destination $old -Force -ErrorAction SilentlyContinue; \
+               Move-Item -Path $tmp -Destination '{exe_s}' -Force; \
+               Start-Process -FilePath '{exe_s}' -ArgumentList '--home \"{root_s}\" start' -WindowStyle Hidden; \
+             }} else {{ \
+               Remove-Item $tmp -Force -ErrorAction SilentlyContinue; \
+             }}"
+        );
+        let mut cmd = std::process::Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps])
+            .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
+        if let Err(e) = cmd.spawn() {
+            return Json(serde_json::json!({ "ok": false, "message": format!("Failed to launch updater: {e}") }));
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        let root_s = root.display().to_string();
+        let sh = format!(
+            "sleep 1; \
+             curl -fsSL https://raw.githubusercontent.com/yangzan-minstack/elephost/main/install.sh | sh && \
+             kill -9 {pid} 2>/dev/null || true; \
+             nohup elephost --home \"{root_s}\" start >/dev/null 2>&1 &"
+        );
+        if let Err(e) = std::process::Command::new("sh").args(["-c", &sh]).spawn() {
+            return Json(serde_json::json!({ "ok": false, "message": format!("Failed to launch updater: {e}") }));
+        }
+    }
+
+    let sup = state.supervisor.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        sup.stop_all().await;
+    });
+
+    Json(serde_json::json!({
+        "ok": true,
+        "message": "Downloading latest Elephost update and restarting..."
+    }))
 }
 
 async fn api_service_action(
