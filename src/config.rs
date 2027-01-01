@@ -105,7 +105,12 @@ impl ElephostConfig {
             ServiceConfig {
                 enabled: true,
                 binary: None,
-                args: vec!["-b".into(), "127.0.0.1:9000".into()],
+                args: vec![
+                    "-S".into(),
+                    "127.0.0.1:9000".into(),
+                    "-t".into(),
+                    root.join("www").display().to_string(),
+                ],
                 port: Some(9000),
             },
         );

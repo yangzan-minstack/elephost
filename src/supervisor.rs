@@ -81,11 +81,27 @@ impl Supervisor {
             cmd.current_dir(parent);
         }
 
-        let child = cmd
+        let mut child = cmd
             .spawn()
             .with_context(|| format!("Failed to spawn {name} ({})", binary.display()))?;
 
         let pid = child.id().unwrap_or(0);
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        if let Ok(Some(status)) = child.try_wait() {
+            let log_tail = std::fs::read_to_string(&log_file)
+                .ok()
+                .and_then(|s| s.lines().last().map(|l| l.to_string()))
+                .unwrap_or_default();
+            anyhow::bail!(
+                "{name} exited immediately ({status}). Check logs/{name}.log{}",
+                if log_tail.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {log_tail}")
+                }
+            );
+        }
+
         info!(service = name, pid = pid, "Service started");
 
         guard.insert(

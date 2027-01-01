@@ -411,11 +411,27 @@ async fn api_service_action(
         let cfg = state.config.read().await;
         let discovered = discover_all(&cfg.general.bin_dir);
         let svc = cfg.services.get(&name).cloned();
-        if let Some(sc) = svc {
+        if let Some(mut sc) = svc {
             let bin = sc.binary.or_else(|| {
                 resolve_preferred(&discovered, &cfg.versions, &name).map(|b| b.path)
             });
             if let Some(bin_path) = bin {
+                if name == "php" {
+                    let is_cgi = bin_path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|n| n.to_lowercase().contains("php-cgi"))
+                        .unwrap_or(false);
+                    if !is_cgi && (sc.args.is_empty() || sc.args.iter().any(|a| a == "-b")) {
+                        let p = sc.port.unwrap_or(9000);
+                        sc.args = vec![
+                            "-S".into(),
+                            format!("127.0.0.1:{p}"),
+                            "-t".into(),
+                            cfg.general.www_dir.display().to_string(),
+                        ];
+                    }
+                }
                 match state
                     .supervisor
                     .start_service(&name, &bin_path, &sc.args, sc.port)
@@ -478,11 +494,12 @@ async fn api_update_ports(
         cfg.ports.redis = p;
     }
     if let Some(svc_ports) = req.service_ports {
+        let www_dir = cfg.general.www_dir.display().to_string();
         for (name, p) in svc_ports {
             if let Some(svc) = cfg.services.get_mut(&name) {
                 svc.port = Some(p);
                 if name == "php" {
-                    svc.args = vec!["-b".into(), format!("127.0.0.1:{p}")];
+                    svc.args = vec!["-S".into(), format!("127.0.0.1:{p}"), "-t".into(), www_dir.clone()];
                 } else if name == "redis" {
                     svc.args = vec!["--port".into(), p.to_string()];
                 }
