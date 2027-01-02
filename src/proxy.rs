@@ -31,6 +31,7 @@ pub struct LanClientInfo {
     pub first_seen: String,
     pub last_seen: String,
     pub kicked: bool,
+    pub kick_reason: Option<String>,
     pub activities: Vec<String>,
 }
 
@@ -124,6 +125,22 @@ struct QuickAppReq {
     template: String,
 }
 
+#[derive(Deserialize, Default)]
+struct KickReq {
+    message: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct DbQueryReq {
+    host: Option<String>,
+    port: Option<u16>,
+    user: Option<String>,
+    password: Option<String>,
+    database: Option<String>,
+    ssl: Option<bool>,
+    sql: String,
+}
+
 pub fn build_dashboard_router(state: AppState) -> Router {
     Router::new()
         .route("/", get(|| async { Html(DASHBOARD_HTML) }))
@@ -158,6 +175,7 @@ pub fn build_dashboard_router(state: AppState) -> Router {
         .route("/api/logs/:name", get(api_read_log))
         .route("/api/logs/:name", delete(api_clear_log))
         .route("/api/vhosts/sync", post(api_sync_vhosts))
+        .route("/api/db/query", post(api_db_query))
         .route("/api/update", post(api_self_update))
         .route("/api/shutdown", post(api_shutdown))
         .layer(middleware::from_fn_with_state(state.clone(), lan_auth_middleware))
@@ -295,12 +313,22 @@ async fn api_list_lan_clients(State(state): State<AppState>) -> impl IntoRespons
 async fn api_kick_lan_client(
     State(state): State<AppState>,
     AxumPath(ip): AxumPath<String>,
+    body: Option<Json<KickReq>>,
 ) -> impl IntoResponse {
+    let custom_msg = body
+        .and_then(|b| b.0.message)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     let mut guard = state.lan_clients.write().await;
     if let Some(client) = guard.get_mut(&ip) {
         client.kicked = true;
+        client.kick_reason = custom_msg.clone();
+        let note = custom_msg
+            .as_deref()
+            .map(|m| format!(" ({m})"))
+            .unwrap_or_default();
         client.activities.push(format!(
-            "[{}] ⛔ Kicked by admin",
+            "[{}] ⛔ Kicked by admin{note}",
             chrono::Local::now().format("%H:%M:%S")
         ));
         return Json(serde_json::json!({ "ok": true }));
@@ -315,6 +343,7 @@ async fn api_unkick_lan_client(
     let mut guard = state.lan_clients.write().await;
     if let Some(client) = guard.get_mut(&ip) {
         client.kicked = false;
+        client.kick_reason = None;
         client.activities.push(format!(
             "[{}] ✔ Unblocked by admin",
             chrono::Local::now().format("%H:%M:%S")
@@ -547,6 +576,113 @@ async fn api_read_log(
     }))
 }
 
+fn resolve_mysql_client(cfg: &ElephostConfig) -> Option<PathBuf> {
+    let discovered = discover_all(&cfg.general.bin_dir);
+    if let Some(bin) = resolve_preferred(&discovered, &cfg.versions, "mysql") {
+        let exe_ext = if cfg!(windows) { ".exe" } else { "" };
+        for client_name in [format!("mysql{exe_ext}"), format!("mariadb{exe_ext}")] {
+            let candidate = bin.path.with_file_name(client_name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    which::which("mysql")
+        .or_else(|_| which::which("mariadb"))
+        .ok()
+}
+
+async fn api_db_query(
+    State(state): State<AppState>,
+    Json(req): Json<DbQueryReq>,
+) -> impl IntoResponse {
+    let cfg = state.config.read().await.clone();
+    let Some(mysql_cli) = resolve_mysql_client(&cfg) else {
+        return Json(serde_json::json!({
+            "ok": false,
+            "error": "MySQL/MariaDB client binary not found. Install MySQL/MariaDB or place it in bin/mysql/."
+        }));
+    };
+
+    let host = req.host.unwrap_or_else(|| "127.0.0.1".to_string());
+    let port = req.port.unwrap_or(cfg.ports.mysql);
+    let user = req.user.unwrap_or_else(|| "root".to_string());
+    let password = req.password.unwrap_or_default();
+    let sql = req.sql.trim().to_string();
+    if sql.is_empty() {
+        return Json(serde_json::json!({ "ok": false, "error": "SQL query is empty." }));
+    }
+
+    let mut cmd = Command::new(&mysql_cli);
+    cmd.arg("-h")
+        .arg(&host)
+        .arg("-P")
+        .arg(port.to_string())
+        .arg("-u")
+        .arg(&user)
+        .arg("--batch")
+        .arg("--raw");
+    if req.ssl.unwrap_or(false) {
+        cmd.arg("--ssl-mode=REQUIRED");
+    }
+    if !password.is_empty() {
+        cmd.arg(format!("-p{password}"));
+    }
+    if let Some(db) = req.database.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        cmd.arg(db);
+    }
+    cmd.arg("-e").arg(&sql);
+
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let started = std::time::Instant::now();
+    match cmd.output().await {
+        Ok(out) => {
+            let duration_ms = started.elapsed().as_millis();
+            if !out.status.success() {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                return Json(serde_json::json!({
+                    "ok": false,
+                    "duration_ms": duration_ms,
+                    "error": if err.is_empty() { "Query failed. Is MySQL running?" } else { &err }
+                }));
+            }
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let mut lines = stdout.lines();
+            if let Some(header_line) = lines.next() {
+                let columns: Vec<String> = header_line.split('\t').map(|s| s.to_string()).collect();
+                let rows: Vec<Vec<String>> = lines
+                    .map(|l| l.split('\t').map(|s| s.to_string()).collect())
+                    .collect();
+                Json(serde_json::json!({
+                    "ok": true,
+                    "columns": columns,
+                    "rows": rows,
+                    "duration_ms": duration_ms,
+                    "message": format!("{} row(s) returned", rows.len())
+                }))
+            } else {
+                Json(serde_json::json!({
+                    "ok": true,
+                    "columns": [],
+                    "rows": [],
+                    "duration_ms": duration_ms,
+                    "message": "Query executed successfully."
+                }))
+            }
+        }
+        Err(e) => Json(serde_json::json!({
+            "ok": false,
+            "duration_ms": 0,
+            "error": format!("Failed to run mysql client: {e}")
+        })),
+    }
+}
+
 async fn api_clear_log(
     State(state): State<AppState>,
     AxumPath(name): AxumPath<String>,
@@ -714,6 +850,7 @@ async fn record_lan_activity(
         first_seen: now.clone(),
         last_seen: now.clone(),
         kicked: false,
+        kick_reason: None,
         activities: Vec::new(),
     });
     info.last_seen = now;
@@ -727,16 +864,29 @@ async fn record_lan_activity(
     }
 }
 
-fn lan_kicked_html() -> &'static str {
-    r#"<!DOCTYPE html>
+fn escape_html(raw: &str) -> String {
+    raw.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn lan_kicked_html(reason: Option<&str>) -> String {
+    let msg = reason
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(escape_html)
+        .unwrap_or_else(|| "You have been disconnected by the Elephost admin.".to_string());
+    format!(
+        r#"<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>404 — Disconnected</title>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  body {{
     background: #000;
     color: #fff;
     font-family: "Segoe UI", system-ui, monospace;
@@ -749,8 +899,8 @@ fn lan_kicked_html() -> &'static str {
     padding: 24px;
     overflow: hidden;
     position: relative;
-  }
-  .bg-img {
+  }}
+  .bg-img {{
     position: fixed;
     top: 0;
     left: 50%;
@@ -762,12 +912,12 @@ fn lan_kicked_html() -> &'static str {
     z-index: 0;
     opacity: 0.58;
     animation: dropFadeIn 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  }
-  .content {
+  }}
+  .content {{
     position: relative;
     z-index: 1;
-  }
-  .glitch {
+  }}
+  .glitch {{
     position: relative;
     font-size: clamp(72px, 18vw, 140px);
     font-weight: 900;
@@ -775,68 +925,70 @@ fn lan_kicked_html() -> &'static str {
     color: #fff;
     text-shadow: 0 4px 24px rgba(0, 0, 0, 0.85);
     animation: skew 2.5s infinite linear alternate-reverse;
-  }
-  .glitch::before, .glitch::after {
+  }}
+  .glitch::before, .glitch::after {{
     content: attr(data-text);
     position: absolute;
     inset: 0;
-  }
-  .glitch::before {
+  }}
+  .glitch::before {{
     left: 3px;
     text-shadow: -3px 0 #ff0055;
     animation: glitch-1 1.6s infinite linear alternate-reverse;
-  }
-  .glitch::after {
+  }}
+  .glitch::after {{
     left: -3px;
     text-shadow: 3px 0 #00e5ff;
     animation: glitch-2 1.2s infinite linear alternate-reverse;
-  }
-  .msg {
+  }}
+  .msg {{
     margin-top: 14px;
     font-size: 14px;
     color: #d4d4d8;
     text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
     letter-spacing: 0.4px;
-  }
-  @keyframes dropFadeIn {
-    0% {
+    max-width: 460px;
+  }}
+  @keyframes dropFadeIn {{
+    0% {{
       opacity: 0;
       transform: translate(-50%, -48px);
-    }
-    100% {
+    }}
+    100% {{
       opacity: 0.58;
       transform: translate(-50%, 0);
-    }
-  }
-  @keyframes glitch-1 {
-    0%   { clip-path: inset(12% 0 72% 0); }
-    25%  { clip-path: inset(58% 0 18% 0); }
-    50%  { clip-path: inset(30% 0 45% 0); }
-    75%  { clip-path: inset(75% 0 8% 0); }
-    100% { clip-path: inset(5% 0 80% 0); }
-  }
-  @keyframes glitch-2 {
-    0%   { clip-path: inset(68% 0 10% 0); }
-    25%  { clip-path: inset(15% 0 60% 0); }
-    50%  { clip-path: inset(48% 0 28% 0); }
-    75%  { clip-path: inset(8% 0 74% 0); }
-    100% { clip-path: inset(80% 0 4% 0); }
-  }
-  @keyframes skew {
-    0%, 92%, 100% { transform: skew(0deg); }
-    94% { transform: skew(4deg); }
-    97% { transform: skew(-3deg); }
-  }
+    }}
+  }}
+  @keyframes glitch-1 {{
+    0%   {{ clip-path: inset(12% 0 72% 0); }}
+    25%  {{ clip-path: inset(58% 0 18% 0); }}
+    50%  {{ clip-path: inset(30% 0 45% 0); }}
+    75%  {{ clip-path: inset(75% 0 8% 0); }}
+    100% {{ clip-path: inset(5% 0 80% 0); }}
+  }}
+  @keyframes glitch-2 {{
+    0%   {{ clip-path: inset(68% 0 10% 0); }}
+    25%  {{ clip-path: inset(15% 0 60% 0); }}
+    50%  {{ clip-path: inset(48% 0 28% 0); }}
+    75%  {{ clip-path: inset(8% 0 74% 0); }}
+    100% {{ clip-path: inset(80% 0 4% 0); }}
+  }}
+  @keyframes skew {{
+    0%, 92%, 100% {{ transform: skew(0deg); }}
+    94% {{ transform: skew(4deg); }}
+    97% {{ transform: skew(-3deg); }}
+  }}
 </style>
 </head>
 <body>
   <img class="bg-img" src="/__elephost_kicked.png" alt="" />
   <div class="content">
     <div class="glitch" data-text="404">404</div>
-    <div class="msg">You have been disconnected by the Elephost admin.</div>
+    <div class="msg">{msg}</div>
   </div>
 </body>
 </html>"#
+    )
 }
 
 async fn lan_auth_middleware(
@@ -869,7 +1021,8 @@ async fn lan_auth_middleware(
         let guard = state.lan_clients.read().await;
         if let Some(c) = guard.get(&ip_str) {
             if c.kicked {
-                return (StatusCode::NOT_FOUND, Html(lan_kicked_html())).into_response();
+                return (StatusCode::NOT_FOUND, Html(lan_kicked_html(c.kick_reason.as_deref())))
+                    .into_response();
             }
         }
     }

@@ -231,6 +231,7 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
         <div class="tabs">
           <button class="tab active" onclick="switchTab('modules', this)">Modules</button>
           <button class="tab" onclick="switchTab('vhosts', this)">Pretty URLs</button>
+          <button class="tab" onclick="switchTab('db', this)">Database</button>
           <button class="tab" onclick="switchTab('lan', this)">LAN / WiFi</button>
           <button class="tab" onclick="switchTab('logs', this)">Logs</button>
           <button class="tab" onclick="switchTab('ports', this)">Ports</button>
@@ -258,6 +259,62 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
           <thead><tr><th>Domain</th><th>Document Root</th><th>SSL</th></tr></thead>
           <tbody id="vhosts-body"></tbody>
         </table>
+      </div>
+
+      <div id="tab-db" class="table-wrap" style="display:none;flex-direction:column;height:100%;overflow:hidden">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px 10px;border-bottom:1px solid var(--border);background:var(--panel-2)">
+          <input id="db-host" value="127.0.0.1" placeholder="Host (or *.mysql.database.azure.com)" style="width:155px;padding:4px 8px;font-size:12px" />
+          <input id="db-port" type="number" value="3306" style="width:68px;padding:4px 8px;font-size:12px" />
+          <input id="db-user" value="root" placeholder="User" style="width:90px;padding:4px 8px;font-size:12px" />
+          <input id="db-pass" type="password" placeholder="Password" style="width:105px;padding:4px 8px;font-size:12px" />
+          <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--muted);cursor:pointer" title="Enable SSL for Azure / Cloud MySQL">
+            <input id="db-ssl" type="checkbox" style="width:auto" /> SSL
+          </label>
+          <button class="primary" onclick="dbLoadDatabases()" style="padding:4px 10px">Connect</button>
+          <select id="db-select" onchange="dbSelectChanged()" style="max-width:140px;padding:4px 8px;font-size:12px"><option value="">(schema)</option></select>
+          <input id="db-new-name" placeholder="new_db" style="width:100px;padding:4px 8px;font-size:12px" />
+          <button class="start" onclick="dbCreateDatabase()" style="padding:4px 8px">+ DB</button>
+        </div>
+
+        <div style="display:grid;grid-template-columns:165px 1fr;flex:1;min-height:0;overflow:hidden">
+          <div style="border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0;background:#14171f">
+            <div style="padding:6px 10px;font-size:11px;font-weight:700;color:var(--muted);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
+              <span>SCHEMAS</span>
+              <button onclick="dbLoadDatabases()" style="padding:1px 6px;font-size:10px">↻</button>
+            </div>
+            <div id="db-schemas-tree" style="flex:1;overflow-y:auto;padding:6px;font-size:12px;color:var(--muted)">Click Connect to load schemas.</div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;min-height:0;overflow:hidden">
+            <div style="padding:6px 10px;border-bottom:1px solid var(--border);display:flex;gap:6px;flex-wrap:wrap;align-items:center;background:#151821">
+              <button class="primary" onclick="dbRunSql()" style="padding:4px 10px">▶ Execute (Ctrl+Enter)</button>
+              <button onclick="dbInsertSnippet('CREATE DATABASE IF NOT EXISTS quickstartdb;\nUSE quickstartdb;')" style="padding:3px 7px;font-size:11px">+ Create DB</button>
+              <button onclick="dbInsertSnippet('CREATE TABLE IF NOT EXISTS items (\n  id INT AUTO_INCREMENT PRIMARY KEY,\n  name VARCHAR(80),\n  qty INT\n);')" style="padding:3px 7px;font-size:11px">+ Table</button>
+              <button onclick="dbInsertSnippet('SELECT * FROM ')" style="padding:3px 7px;font-size:11px">SELECT</button>
+              <button onclick="dbInsertSnippet('INSERT INTO  (col1, col2) VALUES (\'\', \'\');')" style="padding:3px 7px;font-size:11px">INSERT</button>
+              <button onclick="dbInsertSnippet('UPDATE  SET col1 = \'\' WHERE id = 1;')" style="padding:3px 7px;font-size:11px">UPDATE</button>
+              <button onclick="dbInsertSnippet('DELETE FROM  WHERE id = 1;')" style="padding:3px 7px;font-size:11px">DELETE</button>
+              <button onclick="document.getElementById('db-sql').value=''" style="padding:3px 7px;font-size:11px;margin-left:auto">Clear</button>
+            </div>
+            <textarea id="db-sql" rows="4" placeholder="-- Write SQL queries here (supports multiple statements & comments)..." onkeydown="if(event.ctrlKey&&event.key==='Enter'){event.preventDefault();dbRunSql();}" style="width:100%;min-height:82px;background:#0b0d11;color:#e6edf3;border:none;border-bottom:1px solid var(--border);padding:8px 10px;font-family:Consolas,monospace;font-size:12px;resize:vertical;outline:none"></textarea>
+
+            <div style="padding:4px 10px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;background:#151821">
+              <span style="font-size:11px;font-weight:700;color:var(--muted)">RESULT GRID</span>
+              <div style="display:flex;gap:6px;align-items:center">
+                <input id="db-filter" oninput="dbFilterGrid()" placeholder="Filter rows..." style="width:140px;padding:3px 8px;font-size:11px" />
+                <button onclick="dbExportCsv()" style="padding:3px 8px;font-size:11px">Export CSV</button>
+              </div>
+            </div>
+            <div id="db-result" style="flex:1;overflow:auto;background:#0b0d11;min-height:70px"></div>
+
+            <div style="border-top:1px solid var(--border);height:92px;overflow-y:auto;background:#090b0f">
+              <table style="font-size:11px">
+                <thead><tr><th>#</th><th>Time</th><th>Action</th><th>Message</th><th>Duration</th></tr></thead>
+                <tbody id="db-action-log"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div id="tab-lan" class="table-wrap" style="display:none;padding:14px">
@@ -375,6 +432,10 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
         Open Localhost
       </button>
+      <button class="side-btn" onclick="switchTabByName('db')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+        Database Manager
+      </button>
       <button class="side-btn" onclick="switchTabByName('lan')">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
         LAN / WiFi Share
@@ -435,6 +496,20 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     </div>
   </div>
 
+  <div class="modal-bg" id="kick-modal-bg">
+    <div class="modal">
+      <h3>Kick Device <span id="kick-target-ip" style="color:var(--accent)"></span></h3>
+      <div class="field">
+        <label>Custom Message (shown below 404 — leave empty for default)</label>
+        <input id="kick-reason-input" placeholder="You have been disconnected by the Elephost admin." onkeydown="if(event.key==='Enter')confirmKick()" />
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+        <button onclick="closeKickModal()">Cancel</button>
+        <button class="stop" onclick="confirmKick()">Kick Device</button>
+      </div>
+    </div>
+  </div>
+
   <div class="update-toast" id="update-toast">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
       <strong class="btn-ico" style="color:var(--accent);font-size:13px">
@@ -468,18 +543,19 @@ function addLog(tag, msg) {
 }
 
 function switchTab(name, btn) {
-  ['modules','vhosts','lan','logs','ports','mail','chat'].forEach(t => {
+  ['modules','vhosts','db','lan','logs','ports','mail','chat'].forEach(t => {
     const el = document.getElementById('tab-' + t);
-    if (el) el.style.display = (t === name) ? (t === 'chat' ? 'flex' : '') : 'none';
+    if (el) el.style.display = (t === name) ? ((t === 'chat' || t === 'db') ? 'flex' : '') : 'none';
   });
   document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
   if (btn) btn.classList.add('active');
   if (name === 'logs') loadLogList();
   if (name === 'lan') refreshLanClients();
   if (name === 'chat') refreshLanReports(true);
+  if (name === 'db') dbLoadDatabases();
 }
 function switchTabByName(name) {
-  const idx = ['modules','vhosts','lan','logs','ports','mail','chat'].indexOf(name);
+  const idx = ['modules','vhosts','db','lan','logs','ports','mail','chat'].indexOf(name);
   switchTab(name, document.querySelectorAll('.tab')[idx]);
 }
 
@@ -552,7 +628,11 @@ async function refreshAll() {
     const btn = s.running
       ? `<button class="stop" onclick="toggleService('${s.name}','stop')">Stop</button>`
       : `<button class="start" onclick="toggleService('${s.name}','start')">Start</button>`;
-    tr.innerHTML = `<td><strong>${s.name}</strong></td><td>${pill}</td><td>${s.pid ?? '-'}</td><td>${s.port ?? '-'}</td><td><div class="act-group">${btn}<button onclick="openServiceLog('${s.name}')">Logs</button></div></td>`;
+    const extraBtn = (s.name === 'mysql')
+      ? `<button onclick="switchTabByName('db')">DB</button>`
+      : '';
+    if (s.name === 'mysql' && s.port) document.getElementById('db-port').value = s.port;
+    tr.innerHTML = `<td><strong>${s.name}</strong></td><td>${pill}</td><td>${s.pid ?? '-'}</td><td>${s.port ?? '-'}</td><td><div class="act-group">${btn}${extraBtn}<button onclick="openServiceLog('${s.name}')">Logs</button></div></td>`;
     sb.appendChild(tr);
   }
 
@@ -826,16 +906,197 @@ async function refreshLanClients(force = false) {
   } catch (_) {}
 }
 
-async function kickClient(ip) {
-  await fetch(`/api/lan/clients/${encodeURIComponent(ip)}/kick`, { method: 'POST' });
-  addLog('lan', `Kicked device ${ip}`);
-  refreshLanClients();
+let pendingKickIp = '';
+
+function kickClient(ip) {
+  pendingKickIp = ip;
+  document.getElementById('kick-target-ip').textContent = ip;
+  document.getElementById('kick-reason-input').value = '';
+  document.getElementById('kick-modal-bg').style.display = 'flex';
+  setTimeout(() => document.getElementById('kick-reason-input').focus(), 50);
+}
+
+function closeKickModal() {
+  document.getElementById('kick-modal-bg').style.display = 'none';
+  pendingKickIp = '';
+}
+
+async function confirmKick() {
+  if (!pendingKickIp) return;
+  const ip = pendingKickIp;
+  const message = document.getElementById('kick-reason-input').value.trim();
+  closeKickModal();
+  await fetch(`/api/lan/clients/${encodeURIComponent(ip)}/kick`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: message || null })
+  });
+  addLog('lan', message ? `Kicked device ${ip} (${message})` : `Kicked device ${ip}`);
+  refreshLanClients(true);
 }
 
 async function unkickClient(ip) {
   await fetch(`/api/lan/clients/${encodeURIComponent(ip)}/unkick`, { method: 'POST' });
   addLog('lan', `Allowed device ${ip}`);
-  refreshLanClients();
+  refreshLanClients(true);
+}
+
+let lastDbResult = { columns: [], rows: [] };
+let dbActionCounter = 0;
+
+async function dbExec(sql, database) {
+  const payload = {
+    host: document.getElementById('db-host').value.trim() || '127.0.0.1',
+    port: parseInt(document.getElementById('db-port').value, 10) || 3306,
+    user: document.getElementById('db-user').value.trim() || 'root',
+    password: document.getElementById('db-pass').value,
+    ssl: document.getElementById('db-ssl').checked,
+    database: database ?? (document.getElementById('db-select').value || null),
+    sql
+  };
+  const res = await fetch('/api/db/query', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  dbAppendAction(sql, data);
+  return data;
+}
+
+function dbAppendAction(sql, data) {
+  dbActionCounter++;
+  const tbody = document.getElementById('db-action-log');
+  if (!tbody) return;
+  const t = new Date().toLocaleTimeString();
+  const shortSql = sql.replace(/\s+/g, ' ').trim().slice(0, 60);
+  const icon = data.ok ? '<span style="color:var(--green)">✔</span>' : '<span style="color:var(--red)">✖</span>';
+  const msg = data.ok ? (data.message || 'OK') : (data.error || 'Error');
+  const dur = (data.duration_ms != null) ? `${(data.duration_ms / 1000).toFixed(3)} sec` : '-';
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td>${icon} ${dbActionCounter}</td><td>${t}</td><td style="font-family:Consolas,monospace">${escHtml(shortSql)}</td><td style="color:${data.ok ? 'var(--text)' : 'var(--red)'}">${escHtml(msg)}</td><td>${dur}</td>`;
+  tbody.prepend(tr);
+}
+
+function renderDbTable(data) {
+  const box = document.getElementById('db-result');
+  if (!data.ok) {
+    lastDbResult = { columns: [], rows: [] };
+    box.innerHTML = `<div style="padding:10px;font-size:12px;color:var(--red)">${escHtml(data.error || 'Query failed')}</div>`;
+    return;
+  }
+  if (!data.columns || !data.columns.length) {
+    lastDbResult = { columns: [], rows: [] };
+    box.innerHTML = '<div style="padding:10px;font-size:12px;color:var(--muted)">Query executed successfully.</div>';
+    return;
+  }
+  lastDbResult = { columns: data.columns, rows: data.rows || [] };
+  dbFilterGrid();
+}
+
+function dbFilterGrid() {
+  const box = document.getElementById('db-result');
+  if (!lastDbResult.columns.length) return;
+  const q = (document.getElementById('db-filter').value || '').toLowerCase();
+  const rows = q
+    ? lastDbResult.rows.filter(r => r.some(c => String(c).toLowerCase().includes(q)))
+    : lastDbResult.rows;
+  const head = lastDbResult.columns.map(c => `<th>${escHtml(c)}</th>`).join('');
+  const body = rows.map(r => `<tr>${r.map(v => `<td>${escHtml(v)}</td>`).join('')}</tr>`).join('');
+  box.innerHTML = `<table style="font-size:12px"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+function dbExportCsv() {
+  if (!lastDbResult.columns.length) return;
+  const escCsv = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [lastDbResult.columns.map(escCsv).join(',')].concat(
+    lastDbResult.rows.map(r => r.map(escCsv).join(','))
+  );
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'query_result.csv';
+  a.click();
+}
+
+function dbInsertSnippet(snippet) {
+  const ta = document.getElementById('db-sql');
+  ta.value = snippet;
+  ta.focus();
+}
+
+async function dbLoadDatabases() {
+  const data = await dbExec('SHOW DATABASES;', '');
+  renderDbTable(data);
+  const tree = document.getElementById('db-schemas-tree');
+  if (data.ok && data.rows) {
+    const sel = document.getElementById('db-select');
+    const prev = sel.value;
+    const dbs = data.rows.map(r => r[0]);
+    sel.innerHTML = '<option value="">(schema)</option>' +
+      dbs.map(d => `<option value="${escHtml(d)}">${escHtml(d)}</option>`).join('');
+    if (prev && dbs.includes(prev)) sel.value = prev;
+    tree.innerHTML = dbs.map(d =>
+      `<div style="margin-bottom:4px">
+        <div onclick="dbExpandSchema('${escHtml(d).replace(/'/g, "\\'")}')" style="cursor:pointer;padding:3px 4px;border-radius:4px;color:var(--text);font-weight:600" title="Click to view tables">▸ ${escHtml(d)}</div>
+        <div id="schema-tbl-${escHtml(d).replace(/[^a-zA-Z0-9_]/g, '_')}" style="padding-left:12px;font-size:11px"></div>
+      </div>`
+    ).join('');
+  } else {
+    tree.innerHTML = `<span style="color:var(--red)">${escHtml(data.error || 'Connection failed')}</span>`;
+  }
+}
+
+async function dbExpandSchema(db) {
+  document.getElementById('db-select').value = db;
+  const data = await dbExec('SHOW TABLES;', db);
+  renderDbTable(data);
+  const box = document.getElementById('schema-tbl-' + db.replace(/[^a-zA-Z0-9_]/g, '_'));
+  if (box && data.ok && data.rows) {
+    box.innerHTML = data.rows.length
+      ? data.rows.map(r => `<div onclick="dbPreviewTable('${escHtml(db).replace(/'/g, "\\'")}','${escHtml(r[0]).replace(/'/g, "\\'")}')" style="cursor:pointer;padding:2px 4px;color:var(--blue)">• ${escHtml(r[0])}</div>`).join('')
+      : '<div style="color:var(--muted)">(no tables)</div>';
+  }
+}
+
+async function dbPreviewTable(db, table) {
+  document.getElementById('db-select').value = db;
+  const sql = `SELECT * FROM \`${table}\` LIMIT 1000;`;
+  document.getElementById('db-sql').value = sql;
+  const data = await dbExec(sql, db);
+  renderDbTable(data);
+}
+
+async function dbSelectChanged() {
+  const db = document.getElementById('db-select').value;
+  if (db) await dbExpandSchema(db);
+}
+
+async function dbShowTables() {
+  const db = document.getElementById('db-select').value;
+  if (!db) return dbLoadDatabases();
+  await dbExpandSchema(db);
+}
+
+async function dbCreateDatabase() {
+  const raw = document.getElementById('db-new-name').value.trim();
+  const clean = raw.replace(/[^a-zA-Z0-9_]/g, '');
+  if (!clean) return;
+  const data = await dbExec(`CREATE DATABASE IF NOT EXISTS \`${clean}\`;`, '');
+  renderDbTable(data);
+  if (data.ok) {
+    document.getElementById('db-new-name').value = '';
+    addLog('db', `Created database '${clean}'`);
+    await dbLoadDatabases();
+    document.getElementById('db-select').value = clean;
+  }
+}
+
+async function dbRunSql() {
+  const sql = document.getElementById('db-sql').value.trim();
+  if (!sql) return;
+  const data = await dbExec(sql);
+  renderDbTable(data);
 }
 
 async function clearLanPassword() {
