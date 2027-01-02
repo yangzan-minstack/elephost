@@ -43,43 +43,47 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: var(--panel);
+    background: linear-gradient(180deg, #1d212b 0%, #151821 100%);
     border-bottom: 1px solid var(--border);
     padding: 10px 16px;
+    gap: 12px;
+    flex-wrap: wrap;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+    flex-shrink: 0;
   }
-  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
   .brand img {
-    width: 34px; height: 34px; border-radius: 8px;
-    border: 1px solid var(--border); object-fit: cover;
+    width: 38px; height: 38px; border-radius: 10px;
+    border: 1px solid rgba(249,115,22,0.45); object-fit: cover;
+    box-shadow: 0 0 14px rgba(249,115,22,0.18);
   }
-  .brand h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.2px; }
-  .brand .sub { font-size: 11px; color: var(--muted); }
+  .brand h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.2px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ver-pill {
+    font-size: 11px; font-weight: 600; color: var(--blue);
+    background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.35);
+    padding: 1px 8px; border-radius: 999px;
+  }
+  .brand .sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
   .badge {
     background: rgba(249,115,22,0.14);
     color: var(--accent);
     border: 1px solid rgba(249,115,22,0.5);
-    padding: 3px 10px;
+    padding: 4px 10px;
     border-radius: 999px;
     font-size: 11px;
     font-weight: 600;
   }
   .main {
     flex: 1;
-    display: grid;
-    grid-template-columns: 1fr 220px;
+    display: flex;
     gap: 12px;
     padding: 12px;
     min-height: 0;
     overflow: hidden;
   }
-  @media (max-width: 780px) {
-    body { height: auto; min-height: 100vh; overflow-y: auto; }
-    .main { grid-template-columns: 1fr; overflow: visible; }
-    .card { min-height: 380px; }
-    .sidebar { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
-    .console { height: 115px; }
-  }
   .card {
+    flex: 1;
+    min-width: 0;
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -136,7 +140,46 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.start { background: rgba(34,197,94,0.18); border-color: var(--green); color: var(--green); }
   button.stop { background: rgba(239,68,68,0.18); border-color: var(--red); color: var(--red); }
-  .sidebar { display: flex; flex-direction: column; gap: 8px; }
+  .sidebar {
+    width: 220px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow-y: auto;
+    opacity: 1;
+    transform: translateX(0);
+    transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), margin 0.28s ease;
+  }
+  .main.menu-hidden .sidebar {
+    width: 0;
+    opacity: 0;
+    transform: translateX(18px);
+    margin-left: -12px;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  @media (max-width: 780px) {
+    body { height: auto; min-height: 100vh; overflow-y: auto; }
+    .main { flex-direction: column; overflow: visible; }
+    .card { min-height: 380px; }
+    .sidebar {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 8px;
+      max-height: 520px;
+      transition: max-height 0.28s ease, opacity 0.22s ease, transform 0.28s ease, margin 0.28s ease;
+    }
+    .main.menu-hidden .sidebar {
+      width: 100%;
+      max-height: 0;
+      margin-left: 0;
+      margin-top: -12px;
+      transform: translateY(-10px);
+    }
+    .console { height: 115px; }
+  }
   .side-btn {
     width: 100%;
     text-align: left;
@@ -212,20 +255,24 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     <div class="brand">
       <img src="/logo.jpg" alt="Elephost" />
       <div>
-        <h1>Elephost Control Panel <span style="font-weight:400;color:var(--muted)">v0.1.0</span></h1>
+        <h1>Elephost Control Panel <span class="ver-pill" id="app-version">...</span></h1>
         <div class="sub" id="root-path">Initializing...</div>
       </div>
     </div>
-    <div style="display:flex;align-items:center;gap:8px">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
       <span class="badge" id="platform-badge">...</span>
       <button class="btn-ico" onclick="refreshAll()">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
         Refresh
       </button>
+      <button id="menu-toggle-btn" class="btn-ico" onclick="toggleMenuSidebar()" title="Show / Hide Menu">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+        <span>Menu</span>
+      </button>
     </div>
   </div>
 
-  <div class="main">
+  <div class="main menu-hidden" id="main-layout">
     <div class="card">
       <div class="card-header">
         <div class="tabs">
@@ -570,6 +617,10 @@ async function refreshAll() {
   currentLanEnabled = !!data.lan_enabled;
   currentFloatingWidget = !!data.lan_floating_widget;
   currentOs = data.os || 'windows';
+  const verEl = document.getElementById('app-version');
+  if (verEl && !verEl.dataset.githubSynced) {
+    verEl.textContent = data.git_tag || ('v' + (data.version || '0.1.0'));
+  }
   if (!updateChecked) {
     updateChecked = true;
     checkForUpdates(data.git_sha, currentOs);
@@ -1178,7 +1229,44 @@ async function savePorts() {
   refreshAll();
 }
 
+function applyMenuState(hidden) {
+  const layout = document.getElementById('main-layout');
+  const btn = document.getElementById('menu-toggle-btn');
+  if (hidden) {
+    layout.classList.add('menu-hidden');
+    btn.classList.remove('primary');
+  } else {
+    layout.classList.remove('menu-hidden');
+    btn.classList.add('primary');
+  }
+}
+
+function toggleMenuSidebar() {
+  const layout = document.getElementById('main-layout');
+  const nextHidden = !layout.classList.contains('menu-hidden');
+  localStorage.setItem('elephost_menu_hidden', nextHidden ? '1' : '0');
+  applyMenuState(nextHidden);
+}
+
+applyMenuState(localStorage.getItem('elephost_menu_hidden') !== '0');
+
 async function checkForUpdates(localSha, os) {
+  try {
+    const relRes = await fetch('https://api.github.com/repos/yangzan-minstack/elephost/releases/latest', {
+      headers: { 'Accept': 'application/vnd.github+json' }
+    });
+    if (relRes.ok) {
+      const rel = await relRes.json();
+      if (rel.tag_name) {
+        const verEl = document.getElementById('app-version');
+        if (verEl) {
+          verEl.textContent = rel.tag_name;
+          verEl.dataset.githubSynced = '1';
+        }
+      }
+    }
+  } catch (_) {}
+
   try {
     const res = await fetch('https://api.github.com/repos/yangzan-minstack/elephost/commits/main', {
       headers: { 'Accept': 'application/vnd.github+json' }
